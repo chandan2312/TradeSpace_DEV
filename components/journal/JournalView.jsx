@@ -36,7 +36,6 @@ import {
 } from "lucide-react";
 import JournalDrawerModal from "./JournalDrawerModal";
 import { useChartSettings } from "../../lib/chartSettings";
-import { classifyJournalOutcome } from "../../lib/journal/outcome";
 
 // Register AG Grid Community modules (required for AG Grid v33+)
 ModuleRegistry.registerModules([AllCommunityModule]);
@@ -297,8 +296,8 @@ export default function JournalView() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [viewMode, setViewMode] = useState("spreadsheet"); // "spreadsheet" | "table"
 
-  // 1. Sheet Tabs: All Trades vs TradeProp Safe Sheet
-  const [activeSheet, setActiveSheet] = useState("ALL"); // "ALL" | "prop_firm_safe"
+  // 1. Sheet Tabs: All Trades vs Default Model Sheet vs Prop-Firm Safe Sheet
+  const [activeSheet, setActiveSheet] = useState("ALL"); // "ALL" | "milestone_50" | "prop_firm_safe"
 
   // 2. Multi-Select Filters
   // Default: exclude CANCELLED outcome trades by default!
@@ -324,10 +323,8 @@ export default function JournalView() {
       if (raw) {
         const saved = JSON.parse(raw);
         if (saved && typeof saved === "object") {
-          if (["ALL", "prop_firm_safe"].includes(saved.activeSheet)) {
+          if (["ALL", "milestone_50", "prop_firm_safe"].includes(saved.activeSheet)) {
             setActiveSheet(saved.activeSheet);
-          } else {
-            setActiveSheet("ALL");
           }
           if (["spreadsheet", "table"].includes(saved.viewMode)) {
             setViewMode(saved.viewMode);
@@ -599,15 +596,21 @@ export default function JournalView() {
       (t) => t.outcome !== "CANCELLED" && t.outcome !== "STAGED" && t.status !== "staged"
     );
     const all = validTrades.length;
+    const def = validTrades.filter(
+      (t) =>
+        !t.isPropFirm &&
+        t.managementLogic !== "prop_firm_safe" &&
+        t.managementModel !== "prop_firm_safe" &&
+        t.legId !== "prop"
+    ).length;
     const prop = validTrades.filter(
       (t) =>
         Boolean(t.isPropFirm) ||
         t.managementLogic === "prop_firm_safe" ||
         t.managementModel === "prop_firm_safe" ||
-        t.legId === "prop" ||
-        t.legId === "prop_firm"
+        t.legId === "prop"
     ).length;
-    return { all, prop };
+    return { all, def, prop };
   }, [trades]);
 
   // Filtered dataset
@@ -622,20 +625,27 @@ export default function JournalView() {
         t.managementLogic === "prop_firm_safe" ||
         t.managementModel === "prop_firm_safe" ||
         t.legId === "prop" ||
-        t.legId === "prop_firm" ||
         t.legLabel === "TradeProp";
 
       if (activeSheet !== "ALL") {
         if (activeSheet === "prop_firm_safe" && !isProp) return false;
+        if (activeSheet === "milestone_50" && isProp) return false;
       }
 
       // 2. Risk Model multi-select filter
       if (selectedModels.length > 0) {
-        if (!selectedModels.includes("prop_firm_safe")) return false;
+        const modelKey = isProp ? "prop_firm_safe" : "milestone_50";
+        if (!selectedModels.includes(modelKey)) return false;
       }
 
-      // 3. Outcome multi-select filter (uses canonical outcome classifier)
-      const effOutcome = classifyJournalOutcome(t);
+      // 3. Outcome multi-select filter (treats -0.2R to +0.2R as BREAKEVEN)
+      const ar = Number(t.actualR ?? t.realizedR ?? 0);
+      let effOutcome = t.outcome || "OPEN";
+      if (effOutcome !== "OPEN") {
+        if (ar >= -0.2 && ar <= 0.2) effOutcome = "BREAKEVEN";
+        else if (ar > 0.2) effOutcome = "WIN";
+        else effOutcome = "LOSS";
+      }
       if (selectedOutcomes.length > 0 && !selectedOutcomes.includes(effOutcome)) return false;
 
       // 4. Horizon multi-select filter
@@ -677,17 +687,14 @@ export default function JournalView() {
     quickSearch,
   ]);
 
-  // Dynamic Sheet-Scoped KPIs (Properly excluding true BE trades from Win Rate)
+  // Dynamic Sheet-Scoped KPIs (Properly excluding BE trades from Win Rate)
   const scopedKpis = useMemo(() => {
-    const withOutcome = filteredTrades
-      .map((t) => ({ ...t, _effOutcome: classifyJournalOutcome(t) }))
-      .filter((t) => t._effOutcome !== "CANCELLED" && t._effOutcome !== "STAGED");
-    const closed = withOutcome.filter((t) => ["WIN", "LOSS", "BREAKEVEN"].includes(t._effOutcome));
-    const wins = closed.filter((t) => t._effOutcome === "WIN");
-    const losses = closed.filter((t) => t._effOutcome === "LOSS");
-    const be = closed.filter((t) => t._effOutcome === "BREAKEVEN");
-    const open = withOutcome.filter((t) => t._effOutcome === "OPEN");
-    const list = withOutcome;
+    const list = filteredTrades.filter((t) => t.outcome !== "CANCELLED");
+    const closed = list.filter((t) => ["WIN", "LOSS", "BREAKEVEN"].includes(t.outcome));
+    const wins = closed.filter((t) => t.outcome === "WIN");
+    const losses = closed.filter((t) => t.outcome === "LOSS");
+    const be = closed.filter((t) => t.outcome === "BREAKEVEN");
+    const open = list.filter((t) => t.outcome === "OPEN");
 
     // Institutional Win Rate: Wins / (Wins + Losses) * 100 — excluding BE!
     const decisiveCount = wins.length + losses.length;
@@ -760,7 +767,13 @@ export default function JournalView() {
         width: 130,
         filter: "agTextColumnFilter",
         cellRenderer: (params) => {
-          const out = classifyJournalOutcome(params.data);
+          const ar = Number(params.data?.actualR ?? params.data?.realizedR ?? 0);
+          let out = params.value || "OPEN";
+          if (out !== "CANCELLED" && out !== "OPEN") {
+            if (ar >= -0.2 && ar <= 0.2) out = "BREAKEVEN";
+            else if (ar > 0.2) out = "WIN";
+            else out = "LOSS";
+          }
 
           let bg = "rgba(255, 255, 255, 0.08)";
           let col = "var(--fg)";
@@ -806,19 +819,14 @@ export default function JournalView() {
         filter: "agNumberColumnFilter",
         cellStyle: (params) => {
           const v = Number(params.value);
-          const out = classifyJournalOutcome(params.data);
-          if (out === "BREAKEVEN") return { color: "var(--muted)", fontWeight: "700", fontFamily: "monospace" };
-          if (out === "WIN" || v > 0.25) return { color: "var(--green)", fontWeight: "800", fontFamily: "monospace", backgroundColor: "rgba(38, 166, 154, 0.08)" };
-          return { color: "var(--red)", fontWeight: "800", fontFamily: "monospace", backgroundColor: "rgba(239, 83, 80, 0.08)" };
+          if (v > 0.2) return { color: "var(--green)", fontWeight: "800", fontFamily: "monospace", backgroundColor: "rgba(38, 166, 154, 0.08)" };
+          if (v < -0.2) return { color: "var(--red)", fontWeight: "800", fontFamily: "monospace", backgroundColor: "rgba(239, 83, 80, 0.08)" };
+          return { color: "var(--muted)", fontWeight: "700", fontFamily: "monospace" };
         },
         valueFormatter: (params) => {
           const v = Number(params.value);
-          const out = classifyJournalOutcome(params.data);
-          if (out === "BREAKEVEN") {
-            if (!Number.isFinite(v) || Math.abs(v) <= 0.25) return "0.00 AR (BE)";
-            return v > 0 ? `+${v.toFixed(2)} AR (BE)` : `${v.toFixed(2)} AR (BE)`;
-          }
           if (!Number.isFinite(v)) return "-";
+          if (v >= -0.2 && v <= 0.2) return "0.00 AR (BE)";
           return v > 0 ? `+${v.toFixed(2)} AR` : `${v.toFixed(2)} AR`;
         },
       },
@@ -1387,6 +1395,41 @@ export default function JournalView() {
         </button>
 
         <button
+          onClick={() => setActiveSheet("milestone_50")}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 7,
+            padding: "7px 14px",
+            borderRadius: 7,
+            border: activeSheet === "milestone_50" ? "1px solid rgba(41, 98, 255, 0.4)" : "1px solid transparent",
+            background: activeSheet === "milestone_50" ? "rgba(41, 98, 255, 0.15)" : "transparent",
+            color: activeSheet === "milestone_50" ? "var(--accent)" : "var(--muted)",
+            fontSize: 12,
+            fontWeight: 700,
+            cursor: "pointer",
+            transition: "all 0.15s ease",
+          }}
+          title="TradeDefault Sheet (50% Milestone + Runner)"
+          aria-label="TradeDefault Sheet (50% Milestone + Runner)"
+        >
+          <Zap size={14} />
+          {!isMobile && <span>TradeDefault (Milestone)</span>}
+          <span
+            style={{
+              fontSize: 10,
+              padding: "1px 6px",
+              borderRadius: 10,
+              background: activeSheet === "milestone_50" ? "var(--accent)" : "rgba(255, 255, 255, 0.08)",
+              color: activeSheet === "milestone_50" ? "#fff" : "var(--muted)",
+              fontWeight: 800,
+            }}
+          >
+            {sheetCounts.def}
+          </span>
+        </button>
+
+        <button
           onClick={() => setActiveSheet("prop_firm_safe")}
           style={{
             display: "inline-flex",
@@ -1406,7 +1449,7 @@ export default function JournalView() {
           aria-label="TradeProp Safe Sheet (1.5R–2.5R Target)"
         >
           <Shield size={14} />
-          {!isMobile && <span>TradeProp</span>}
+          {!isMobile && <span>TradeProp (Prop-Firm)</span>}
           <span
             style={{
               fontSize: 10,
@@ -1432,7 +1475,7 @@ export default function JournalView() {
       >
         <div style={{ background: "var(--panel, #151a23)", padding: "12px 14px", borderRadius: 10, border: "1px solid var(--border)" }}>
           <div style={{ fontSize: 10, color: "var(--muted)", fontWeight: 700 }}>
-            WIN RATE {activeSheet === "prop_firm_safe" ? "(TRADEPROP)" : "(ALL)"}
+            WIN RATE {activeSheet !== "ALL" ? `(${activeSheet === "milestone_50" ? "DEFAULT" : "PROP-FIRM"})` : "(ALL)"}
           </div>
           <div style={{ fontSize: 20, fontWeight: 800, color: scopedKpis.winRate >= 50 ? "var(--green)" : "var(--orange)", fontFamily: "monospace" }}>
             {scopedKpis.winRate}%
@@ -1547,7 +1590,8 @@ export default function JournalView() {
           label="Model"
           icon={Shield}
           options={[
-            { value: "prop_firm_safe", label: "TradeProp (Prop-Firm Safe)", short: "TradeProp" },
+            { value: "milestone_50", label: "Default (50% Milestone)", short: "Default" },
+            { value: "prop_firm_safe", label: "Prop-Firm Safe (1.5R–2.5R)", short: "Prop-Firm" },
           ]}
           selected={selectedModels}
           onChange={setSelectedModels}
@@ -1649,8 +1693,8 @@ export default function JournalView() {
           className={isLightOrCreamy ? "ag-theme-quartz" : "ag-theme-quartz-dark"}
           style={{
             width: "100%",
-            height: filteredTrades.length <= 50 ? "auto" : "calc(100vh - 290px)",
-            minHeight: filteredTrades.length <= 15 ? "auto" : 480,
+            height: "calc(100vh - 290px)",
+            minHeight: 560,
             borderRadius: 12,
             border: "1px solid var(--border)",
             overflow: "hidden",
@@ -1664,13 +1708,12 @@ export default function JournalView() {
             rowData={filteredTrades}
             columnDefs={colDefs}
             defaultColDef={defaultColDef}
-            domLayout={filteredTrades.length <= 50 ? "autoHeight" : "normal"}
             getRowId={(params) => String(params.data?.id || params.data?._id || params.data?.ticket)}
             rowSelection="single"
             animateRows={true}
             pagination={true}
             paginationPageSize={50}
-            paginationPageSizeSelector={[15, 25, 50, 100]}
+            paginationPageSizeSelector={[25, 50, 100, 250, 500]}
             onRowClicked={(event) => setSelectedTrade(event.data)}
             onGridReady={(params) => {
               restoreColumnState(params.api);
@@ -1703,8 +1746,8 @@ export default function JournalView() {
         <div
           style={{
             width: "100%",
-            height: filteredTrades.length <= 50 ? "auto" : "calc(100vh - 290px)",
-            minHeight: filteredTrades.length <= 15 ? "auto" : 480,
+            height: "calc(100vh - 290px)",
+            minHeight: 560,
             borderRadius: 12,
             border: "1px solid var(--border)",
             background: "var(--panel, #151a23)",
@@ -1747,7 +1790,7 @@ export default function JournalView() {
               </button>
             </div>
           ) : (
-            <div style={{ overflow: "auto", flex: 1, maxHeight: filteredTrades.length <= 50 ? "none" : "calc(100vh - 350px)" }}>
+            <div style={{ overflowX: "auto", flex: 1 }}>
               <table
                 style={{
                   width: "100%",
@@ -1794,9 +1837,13 @@ export default function JournalView() {
                     const ir = Number(t.idealR ?? t.targetRR ?? 0);
                     const pnl = Number(t.realizedPnlUsd ?? 0);
 
-                    // Classify outcome via canonical classifier
-                    const out = classifyJournalOutcome(t);
-                    const isBE = out === "BREAKEVEN";
+                    // Classify outcome (-0.2R to +0.2R treated strictly as BREAKEVEN)
+                    let out = t.outcome || "OPEN";
+                    if (out !== "CANCELLED" && out !== "OPEN") {
+                      if (ar >= -0.2 && ar <= 0.2) out = "BREAKEVEN";
+                      else if (ar > 0.2) out = "WIN";
+                      else out = "LOSS";
+                    }
 
                     return (
                       <tr
@@ -1847,17 +1894,13 @@ export default function JournalView() {
                         <td style={{ padding: "10px 14px", fontFamily: "monospace", fontWeight: 800, whiteSpace: "nowrap" }}>
                           <span
                             style={{
-                              color: isBE ? "var(--muted)" : ar > 0.25 ? "var(--green)" : "var(--red)",
-                              background: isBE ? "transparent" : ar > 0.25 ? "rgba(38, 166, 154, 0.1)" : "rgba(239, 83, 80, 0.1)",
+                              color: ar > 0.2 ? "var(--green)" : ar < -0.2 ? "var(--red)" : "var(--muted)",
+                              background: ar > 0.2 ? "rgba(38, 166, 154, 0.1)" : ar < -0.2 ? "rgba(239, 83, 80, 0.1)" : "transparent",
                               padding: "2px 6px",
                               borderRadius: 4,
                             }}
                           >
-                            {isBE
-                              ? (Math.abs(ar) <= 0.25 ? "0.00 AR (BE)" : `${ar > 0 ? `+${ar.toFixed(2)}` : ar.toFixed(2)} AR (BE)`)
-                              : ar > 0
-                              ? `+${ar.toFixed(2)} AR`
-                              : `${ar.toFixed(2)} AR`}
+                            {ar >= -0.2 && ar <= 0.2 ? "0.00 AR (BE)" : ar > 0 ? `+${ar.toFixed(2)} AR` : `${ar.toFixed(2)} AR`}
                           </span>
                         </td>
                         <td style={{ padding: "10px 14px", whiteSpace: "nowrap" }}>

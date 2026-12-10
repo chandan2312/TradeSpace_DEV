@@ -383,18 +383,19 @@ test("revalidateTradeIdea exposes non-null comparisonResult and topContenders po
 });
 
 // ---------------------------------------------------------------------------
-// 9. Institutional UI Badge Resolution: Retail Trap & Archived Legacy Fallback
+// 9. Institutional UI Badge Resolution: Blended Sweet Spot
 // ---------------------------------------------------------------------------
-test("resolveModelMeta resolves Retail Trap badge & archived fallback cleanly", () => {
-  const trapMeta = resolveModelMeta({ modelId: "retail_trap_inducement" });
-  assert.strictEqual(trapMeta.id, "retail_trap_inducement");
-  assert.strictEqual(trapMeta.badge, "S/R Trap");
-  assert.strictEqual(trapMeta.icon, "🧲");
-
-  const legacyFallback = resolveModelMeta({ modelId: "ote+fvg" });
-  assert.strictEqual(legacyFallback.id, "ote+fvg");
-  assert.strictEqual(legacyFallback.icon, "📦");
-  console.log(`   --> ModelBadge Resolution: [${trapMeta.badge}] (${trapMeta.icon}) & fallback [${legacyFallback.badge}] (${legacyFallback.icon}) verified`);
+test("resolveModelMeta resolves blended_sweet_spot for blended setups", () => {
+  const blendedTrade = {
+    isBlended: true,
+    modelId: "ote+fvg",
+    modelName: "OTE & FVG (Blended Sweet Spot)",
+  };
+  const meta = resolveModelMeta(blendedTrade);
+  assert.strictEqual(meta.id, "blended_sweet_spot");
+  assert.strictEqual(meta.badge, "Blended Sweet Spot");
+  assert.strictEqual(meta.icon, "💎");
+  console.log(`   --> ModelBadge Resolution: [${meta.badge}] (${meta.icon}) correctly mapped for blended setup`);
 });
 
 console.log("\n===============================================================================");

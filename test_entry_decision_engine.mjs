@@ -115,35 +115,29 @@ test("Floating candidate with no HTF level receives baseline 10 points", () => {
 // ---------------------------------------------------------------------------
 // 3. Model-to-Context Fitness Matrix
 // ---------------------------------------------------------------------------
-test("Retail Trap Inducement (EQ cluster) at an Extreme Raid receives maximum 20 fitness points", () => {
-  const res = evaluateModelFitness({ modelId: "retail_trap_inducement", depthTier: "EXTREME_SWEEP_DISCOUNT", isExtreme: true, evidence: { retailZone: { touches: 2 } }, dir: 1 });
+test("Turtle Soup at an Extreme Raid receives maximum 20 fitness points", () => {
+  const res = evaluateModelFitness({ modelId: "turtle_soup", depthTier: "EXTREME_SWEEP_DISCOUNT", isExtreme: true, dir: 1 });
   assert.strictEqual(res.fitnessScore, 20);
-  assert.strictEqual(res.fitnessTag, "SR_EQ_CLUSTER_TRAP_PRIME");
+  assert.strictEqual(res.fitnessTag, "TURTLE_SOUP_PREMIER_EXTREME_RAID");
 });
 
-test("Retail Trap Inducement in shallow zone receives 15 displaced trap fitness score", () => {
-  const res = evaluateModelFitness({ modelId: "retail_trap_inducement", depthTier: "SHALLOW_DISCOUNT", isShallow: true, dir: 1 });
-  assert.strictEqual(res.fitnessScore, 15);
-  assert.strictEqual(res.fitnessTag, "SR_DISPLACED_TRAP");
+test("Turtle Soup in shallow zone receives penalty fitness score (6 pts)", () => {
+  const res = evaluateModelFitness({ modelId: "turtle_soup", depthTier: "SHALLOW_DISCOUNT", isShallow: true, dir: 1 });
+  assert.strictEqual(res.fitnessScore, 6);
+  assert.strictEqual(res.fitnessTag, "TURTLE_SOUP_SHALLOW_CHOP_RISK");
 });
 
-test("Retail Trap Trendline (4+ touches) receives maximum 20 fitness points", () => {
+test("Breaker Block displacing through failed OB receives maximum 20 fitness points", () => {
   const evidence = { failedOrderBlock: { top: 1.0850, bottom: 1.0840 }, displacement: { valid: true } };
-  const res = evaluateModelFitness({ modelId: "retail_trap_trendline", depthTier: "EQUILIBRIUM_FAIR_VALUE", isShallow: true, evidence: { ...evidence, retailZone: { touches: 4 } }, dir: 1 });
+  const res = evaluateModelFitness({ modelId: "breaker_block", depthTier: "EQUILIBRIUM_FAIR_VALUE", isShallow: true, evidence, dir: 1 });
   assert.strictEqual(res.fitnessScore, 20);
-  assert.strictEqual(res.fitnessTag, "TRENDLINE_MULTI_TOUCH_TRAP_PRIME");
+  assert.strictEqual(res.fitnessTag, "BREAKER_DISPLACED_STRUCTURE_FLIP");
 });
 
-test("Retail Trap Breakout Fakeout at HTF Extreme receives maximum 20 fitness points", () => {
-  const res = evaluateModelFitness({ modelId: "retail_trap_breakout", depthTier: "EXTREME_SWEEP_DISCOUNT", isExtreme: true, evidence: { htfPoiRejection: true }, dir: 1 });
+test("OTE in the 0.618 - 0.786 deep pocket receives maximum 20 fitness points", () => {
+  const res = evaluateModelFitness({ modelId: "ote_continuation", depthTier: "DEEP_DISCOUNT_OTE", isDeep: true, dir: 1 });
   assert.strictEqual(res.fitnessScore, 20);
-  assert.strictEqual(res.fitnessTag, "BREAKOUT_FAKEOUT_HTF_PRIME");
-});
-
-test("Retail Trap Shallow PDA with HTF POI in deep pocket receives 19 fitness points", () => {
-  const res = evaluateModelFitness({ modelId: "retail_trap_shallow_pda", depthTier: "DEEP_DISCOUNT_OTE", isDeep: true, evidence: { htfPoiRejection: true }, dir: 1 });
-  assert.strictEqual(res.fitnessScore, 19);
-  assert.strictEqual(res.fitnessTag, "SHALLOW_INDUCEMENT_HTF_MAGNET");
+  assert.strictEqual(res.fitnessTag, "OTE_PERFECT_FIBONACCI_POCKET");
 });
 
 // ---------------------------------------------------------------------------
@@ -178,8 +172,8 @@ test("Extreme model receives EXTREME_ZONE_SOVEREIGNTY bonus (+5 pts) and zero tr
 test("Strict extreme preference vetoes shallow trap candidate with SHALLOW_AHEAD_OF_EXTREME", () => {
   const candidates = [
     {
-      id: "retail_trap_shallow_pda",
-      modelId: "retail_trap_shallow_pda",
+      id: "ict_2022",
+      modelId: "ict_2022",
       entry: 1.0835,
       sl: 1.0815,
       rr: 3.5,
@@ -211,12 +205,12 @@ test("Strict extreme preference vetoes shallow trap candidate with SHALLOW_AHEAD
 test("ARBITRATION PROOF: Extreme Model (2.3R) decisively beats Shallow Model claiming 4.5R", () => {
   const range = { high: 1.1000, low: 1.0000 }; // 1000 pips range
 
-  // Candidate A: Shallow FVG PDA trap at 48% discount with tiny stop claiming 4.5R
+  // Candidate A: Shallow ICT 2022 FVG at 48% discount with tiny stop claiming 4.5R
   const candShallow = {
-    id: "retail_trap_shallow_pda",
-    modelId: "retail_trap_shallow_pda",
-    name: "Shallow PDA Inducement",
-    badge: "Shallow PDA",
+    id: "ict_2022",
+    modelId: "ict_2022",
+    name: "ICT 2022 Mentorship",
+    badge: "2022 Mentorship",
     entry: 1.0480,
     sl: 1.0420,
     rr: 4.5,
@@ -225,21 +219,19 @@ test("ARBITRATION PROOF: Extreme Model (2.3R) decisively beats Shallow Model cla
     evidence: { displacement: { valid: true, bodyRatio: 0.62 } },
   };
 
-  // Candidate B: Extreme Inducement Trap at EQL with wide structural stop offering 2.3R
+  // Candidate B: Extreme Turtle Soup at PDL with wide structural stop offering 2.3R
   const candExtreme = {
-    id: "retail_trap_inducement",
-    modelId: "retail_trap_inducement",
-    name: "S/R Inducement Sweep & Snap",
-    badge: "S/R Inducement",
+    id: "turtle_soup",
+    modelId: "turtle_soup",
+    name: "Turtle Soup Liquidity Raid",
+    badge: "Turtle Soup",
     entry: 1.0020,
     sl: 0.9980,
     rr: 2.3,
     permitted: true,
     confluenceScore: 80,
     evidence: {
-      sweepExtreme: 0.9990,
-      levelPrice: 1.0020,
-      touches: 2,
+      raid: { extreme: 0.9990, levelPrice: 1.0020 },
       displacement: { valid: true, bodyRatio: 0.68 },
     },
   };
@@ -256,8 +248,8 @@ test("ARBITRATION PROOF: Extreme Model (2.3R) decisively beats Shallow Model cla
     config: { strictExtremePreference: false },
   });
 
-  const shallowEvaluated = decision.allCandidates.find(c => c.id === "retail_trap_shallow_pda");
-  assert.strictEqual(decision.modelId, "retail_trap_inducement", "Extreme Inducement Trap must beat shallow model");
+  const shallowEvaluated = decision.allCandidates.find(c => c.id === "ict_2022");
+  assert.strictEqual(decision.modelId, "turtle_soup", "Extreme Turtle Soup must beat shallow model");
   assert(decision.zoneScore > shallowEvaluated.zoneScore, `Extreme zone score (${decision.zoneScore}) must exceed shallow (${shallowEvaluated.zoneScore})`);
   assert(decision.decisionEngine.winnerTier.includes("EXTREME"), "Winner tier must be EXTREME");
   console.log(`   --> Cand Extreme Zone Score: ${decision.zoneScore} | Cand Shallow Zone Score: ${shallowEvaluated.zoneScore}`);
@@ -265,15 +257,15 @@ test("ARBITRATION PROOF: Extreme Model (2.3R) decisively beats Shallow Model cla
 });
 
 // ---------------------------------------------------------------------------
-// 6. Balanced Portfolio Verification Across All 4 Retail Trap Models
+// 6. Balanced Portfolio Verification Across All 4 Core Models
 // ---------------------------------------------------------------------------
 test("All 4 models receive institutional grade evaluation and valid zone breakdowns", () => {
   const range = { high: 1.1000, low: 1.0000 };
   const models = [
-    { id: "retail_trap_inducement", modelId: "retail_trap_inducement", entry: 1.0100, sl: 1.0050, rr: 2.5, permitted: true, evidence: { touches: 2, levelPrice: 1.0100, sweepExtreme: 1.0080 } },
-    { id: "retail_trap_trendline", modelId: "retail_trap_trendline", entry: 1.0350, sl: 1.0100, rr: 2.8, permitted: true, evidence: { touches: 4, displacement: { valid: true } } },
-    { id: "retail_trap_breakout", modelId: "retail_trap_breakout", entry: 1.0450, sl: 1.0250, rr: 2.2, permitted: true, evidence: { displacement: { valid: true } } },
-    { id: "retail_trap_shallow_pda", modelId: "retail_trap_shallow_pda", entry: 1.0250, sl: 1.0120, rr: 2.4, permitted: true, evidence: { displacement: { valid: true }, fvg: { ce: 1.0250 } } },
+    { id: "turtle_soup", entry: 1.0100, sl: 1.0050, rr: 2.5, permitted: true, evidence: { raid: { extreme: 1.0080, levelPrice: 1.0100 } } },
+    { id: "ote_continuation", entry: 1.0350, sl: 1.0100, rr: 2.8, permitted: true, evidence: { impulse: { high: 1.0900, low: 1.0100 }, fib705: 1.0350 } },
+    { id: "breaker_block", entry: 1.0450, sl: 1.0250, rr: 2.2, permitted: true, evidence: { failedOrderBlock: { top: 1.0470, bottom: 1.0430 }, displacement: { valid: true } } },
+    { id: "ict_2022", entry: 1.0250, sl: 1.0120, rr: 2.4, permitted: true, evidence: { mss: { displacement: { valid: true } }, fvg: { ce: 1.0250 } } },
   ];
 
   const decision = evaluateEntryModelDecisionEngine({
@@ -289,18 +281,18 @@ test("All 4 models receive institutional grade evaluation and valid zone breakdo
   for (const c of decision.allCandidates) {
     assert(c.zoneScore > 0 && c.zoneScore <= 100, `Model ${c.id} zone score must be 0-100: got ${c.zoneScore}`);
     assert(["A+", "A", "B", "C"].includes(c.zoneGrade), `Model ${c.id} must receive valid grade: got ${c.zoneGrade}`);
-    assert(c.zoneBreakdown != null, `Model ${c.id} must include full zone breakdown`);
+    assert(c.zoneBreakdown != null || c.isBlended, `Model ${c.id} must include full zone breakdown or be blended`);
   }
 });
 
 // ---------------------------------------------------------------------------
-// 7. Case 1: Intra-Zone Overlap (No Blending — Clean Highest-Scoring Model Wins)
+// 7. Case 1: Intra-Zone Overlap (Averaged Entry with 100% RPT Allocation)
 // ---------------------------------------------------------------------------
-test("Case 1: Intra-Zone Overlap preserves clean unblended Retail Trap setups for outright ranking", () => {
+test("Case 1: Intra-Zone Overlap synthesizes single composite trade at average price with 100% RPT", () => {
   const cand1 = {
-    id: "trendline_shallow",
-    modelId: "retail_trap_trendline",
-    name: "Trendline Trap Layer",
+    id: "ote_shallow",
+    modelId: "ote_continuation",
+    name: "OTE Shallow Layer",
     entry: 1.0830,
     sl: 1.0810,
     rr: 2.2,
@@ -308,13 +300,13 @@ test("Case 1: Intra-Zone Overlap preserves clean unblended Retail Trap setups fo
     confluenceScore: 78,
     zoneScore: 75,
     targets: [{ price: 1.0874 }, { price: 1.0890 }, { price: 1.0910 }],
-    evidence: { touches: 3 },
+    evidence: { impulse: { high: 1.0950, low: 1.0810 } },
   };
 
   const cand2 = {
-    id: "inducement_deep",
-    modelId: "retail_trap_inducement",
-    name: "Inducement Deep Layer",
+    id: "fvg_deep",
+    modelId: "fvg_rejection",
+    name: "FVG Deep Layer",
     entry: 1.0820, // Inside Cand 1 SL path (1.0830 > 1.0820 >= 1.0810)
     sl: 1.0805,
     rr: 2.8,
@@ -322,7 +314,7 @@ test("Case 1: Intra-Zone Overlap preserves clean unblended Retail Trap setups fo
     confluenceScore: 82,
     zoneScore: 80,
     targets: [{ price: 1.0874 }, { price: 1.0890 }, { price: 1.0910 }],
-    evidence: { fvg: { top: 1.0825, bottom: 1.0815, ce: 1.0820 }, touches: 2 },
+    evidence: { fvg: { top: 1.0825, bottom: 1.0815, ce: 1.0820 } },
   };
 
   const result = arbitratePairwiseStructuralSetups({
@@ -331,10 +323,16 @@ test("Case 1: Intra-Zone Overlap preserves clean unblended Retail Trap setups fo
     units: { digits: 5, pip: 0.0001 },
   });
 
-  assert.strictEqual(result.length, 2, "Arbiter must keep unblended candidates intact");
-  assert.strictEqual(cand1.permitted, true, "Cand 1 stays unmerged and permitted");
-  assert.strictEqual(cand2.permitted, true, "Cand 2 stays unmerged and permitted");
-  assert(!result.some(c => c.isBlended), "Multi-model blending is disabled for Retail Trap cleanliness");
+  const winner = result[0];
+  assert(winner.isBlended === true, "Winner must be flagged as blended sweet spot");
+  assert.strictEqual(winner.entry, 1.0825, "Blended entry must be exact average: (1.0830 + 1.0820) / 2 = 1.0825");
+  assert.strictEqual(winner.sl, 1.0805, "Blended SL must be safest lower structural stop: 1.0805");
+  assert.strictEqual(winner.allocationRpt, 1.0, "Must allocate full 100% Risk Per Trade (RPT)");
+  assert.strictEqual(winner.permitted, true, "Composite blended setup must be permitted");
+  assert.strictEqual(cand1.permitted, false, "Individual cand1 must be suppressed (merged into blended)");
+  assert.strictEqual(cand2.permitted, false, "Individual cand2 must be suppressed (merged into blended)");
+  assert(cand1.mergedIntoBlended === true && cand2.mergedIntoBlended === true);
+  console.log(`   --> Blended Entry: ${winner.entry} | Common SL: ${winner.sl} | Allocation: ${winner.allocationRpt * 100}% RPT`);
 });
 
 // ---------------------------------------------------------------------------
@@ -342,23 +340,23 @@ test("Case 1: Intra-Zone Overlap preserves clean unblended Retail Trap setups fo
 // ---------------------------------------------------------------------------
 test("Case 2: Authoritative HTF Magnet suppresses shallow trade with HTF_MAGNET_TRAP", () => {
   const candShallow = {
-    id: "m15_shallow_pda",
-    modelId: "retail_trap_shallow_pda",
-    name: "M15 Shallow PDA Retest",
+    id: "m15_fvg",
+    modelId: "fvg_rejection",
+    name: "M15 FVG Shallow Retest",
     tf: "M15",
     entry: 1.0840,
     sl: 1.0830, // Stops at 1.0830
     rr: 3.0,
     permitted: true,
     confluenceScore: 70,
-    confluenceBreakdown: { velocityDrag: -14 },
+    confluenceBreakdown: { velocityDrag: -14 }, // Adverse freight train plunging towards HTF OB
     zoneBreakdown: { anchorTag: "LOCAL_INTRADAY", depthTier: "SHALLOW_MOMENTUM", depthPct: 60 },
   };
 
   const candHtfMagnet = {
     id: "h4_ob_pdl",
-    modelId: "retail_trap_inducement",
-    name: "H4 Major Order Block & EQL Raid",
+    modelId: "turtle_soup",
+    name: "H4 Major Order Block & PDL Raid",
     tf: "H4",
     entry: 1.0800, // Deeper than candShallow.sl (1.0800 < 1.0830)
     sl: 1.0780,
@@ -366,7 +364,7 @@ test("Case 2: Authoritative HTF Magnet suppresses shallow trade with HTF_MAGNET_
     permitted: true,
     confluenceScore: 88,
     zoneBreakdown: { anchorTag: "MAJOR_HTF_ORDER_BLOCK_PDL", depthTier: "EXTREME_DISCOUNT", depthPct: 15 },
-    evidence: { majorLevel: true, sweepExtreme: 1.0800, touches: 2 },
+    evidence: { majorLevel: true, raid: { levelPrice: 1.0800 } },
   };
 
   const result = arbitratePairwiseStructuralSetups({
@@ -378,7 +376,7 @@ test("Case 2: Authoritative HTF Magnet suppresses shallow trade with HTF_MAGNET_
   const winner = result[0];
   assert.strictEqual(winner.id, "h4_ob_pdl", "Authoritative HTF Magnet must be promoted to winner");
   assert.strictEqual(winner.isHtfMagnetWinner, true);
-  assert(winner.magnetAuthorityScore >= 55, `Expected magnet authority score >= 55, got ${winner.magnetAuthorityScore}`);
+  assert(winner.magnetAuthorityScore >= 50, `Expected magnet authority score >= 50, got ${winner.magnetAuthorityScore}`);
   assert.strictEqual(candShallow.permitted, false, "Shallow candidate must be suppressed");
   assert(candShallow.vetoes.some(v => v.code === "HTF_MAGNET_TRAP"), "Must record HTF_MAGNET_TRAP veto on shallow candidate");
   console.log(`   --> Magnet Winner: [${winner.id}] (Score: ${winner.magnetAuthorityScore}/100) | Shallow candidate vetoed: [${candShallow.vetoes[0].code}]`);
@@ -387,8 +385,8 @@ test("Case 2: Authoritative HTF Magnet suppresses shallow trade with HTF_MAGNET_
 test("Case 2: Weak secondary candidate does NOT suppress shallow trade (Momentum Priority retained)", () => {
   const candShallow = {
     id: "m15_breakout",
-    modelId: "retail_trap_breakout",
-    name: "M15 Breakout Fakeout",
+    modelId: "displacement_breakout",
+    name: "M15 Displacement Breakout",
     tf: "M15",
     entry: 1.0850,
     sl: 1.0835,
@@ -402,8 +400,8 @@ test("Case 2: Weak secondary candidate does NOT suppress shallow trade (Momentum
 
   const candWeakDeep = {
     id: "m5_weak_swing",
-    modelId: "retail_trap_shallow_pda",
-    name: "M5 Minor Shallow Pocket",
+    modelId: "ote_continuation",
+    name: "M5 Minor Fib Pocket",
     tf: "M5", // Lower timeframe than candShallow!
     entry: 1.0810, // Deeper than candShallow.sl (1.0810 < 1.0835)
     sl: 1.0795,
@@ -423,8 +421,8 @@ test("Case 2: Weak secondary candidate does NOT suppress shallow trade (Momentum
   const winner = result[0];
   assert.strictEqual(winner.id, "m15_breakout", "Shallow trade must retain momentum priority when deeper setup is weak");
   assert.strictEqual(winner.permitted, true);
-  assert(!candShallow.vetoes?.some(v => v.code === "HTF_MAGNET_TRAP"), "Weak deeper setup must NOT veto shallow breakout trap");
-  assert(!winner.isHtfMagnetWinner, "Weak deeper setup must NOT be promoted as HTF Magnet Winner");
+  assert.strictEqual(candWeakDeep.isDeferredSecondary, true, "Weak deeper setup must be deferred secondary");
+  console.log(`   --> Momentum Priority Winner: [${winner.id}] | Deeper setup deferred: ${candWeakDeep.deferredReason}`);
 });
 
 console.log("\n===============================================================================");

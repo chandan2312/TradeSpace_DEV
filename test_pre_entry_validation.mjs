@@ -39,7 +39,7 @@ const baseTradeBuy = {
   tpPrice: 1.0910,
   initialRiskDistance: 0.0020,
   tf: "M15",
-  modelId: "retail_trap_inducement",
+  modelId: "ict_2022",
 };
 
 // 1.1 Stop Loss breached before entry
@@ -50,10 +50,9 @@ assert("Stop Loss breached before entry triggers STOP_ALREADY_BREACHED", slBreac
 const tpReachedResult = evaluateLevelGeometry(baseTradeBuy, 1.0915); // currentPrice 1.0915 >= TP 1.0910
 assert("Target reached before entry triggers TARGET_ALREADY_REACHED", tpReachedResult.pass === false && tpReachedResult.vetoes[0]?.code === "TARGET_ALREADY_REACHED", tpReachedResult);
 
-// 1.3 Dealing range blown (applies to non-sweep-based structural setups; Retail Trap sweep models intentionally pierce extremes)
+// 1.3 Dealing range blown
 const tradeWithRange = {
   ...baseTradeBuy,
-  modelId: "generic_structural",
   dealingRange: { high: 1.0950, low: 1.0820 },
 };
 const blownRangeBars = [
@@ -66,8 +65,8 @@ assert("Dealing range low closed below triggers DEALING_RANGE_BLOWN", rangeBlown
 const cleanGeoResult = evaluateLevelGeometry(baseTradeBuy, 1.0855);
 assert("Clean geometry passes with full score (25 pts)", cleanGeoResult.pass === true && cleanGeoResult.score === 25, cleanGeoResult);
 
-// 1.5 Target runway largely consumed (e.g. 54 pips into 60 pip move = 90% >= 88% & 2.7R >= 2.2R)
-const runwayConsumedResult = evaluateLevelGeometry(baseTradeBuy, 1.0904);
+// 1.5 Target runway largely consumed (e.g. 50 pips into 60 pip move = 83% consumed)
+const runwayConsumedResult = evaluateLevelGeometry(baseTradeBuy, 1.0900); // 1.0900 is 50/60 pips = 83.3% consumed
 assert("Target runway largely consumed triggers TARGET_RUNWAY_EXHAUSTED", runwayConsumedResult.pass === false && runwayConsumedResult.vetoes[0]?.code === "TARGET_RUNWAY_EXHAUSTED", runwayConsumedResult);
 
 // ---------------------------------------------------------------------------
@@ -118,50 +117,91 @@ const healthyVelocityResult = evaluateAdverseVelocity(baseTradeBuy, { M15: healt
 assert("Healthy gradual retracement passes velocity check (25 pts)", healthyVelocityResult.pass === true && healthyVelocityResult.score === 25, healthyVelocityResult);
 
 // ---------------------------------------------------------------------------
-// 3. Pillar 3: Model-Specific Entry Integrity (Retail Trap Architecture)
+// 3. Pillar 3: Model-Specific Entry Integrity
 // ---------------------------------------------------------------------------
-console.log("\n--- 3. Testing Pillar 3: Retail Trap Entry Integrity ---");
+console.log("\n--- 3. Testing Pillar 3: Model-Specific Entry Integrity ---");
 
-// 3.1 Model 1: Retail Trap Inducement — Origin Sweep Extreme Breached
-const tradeTrapInducement = {
+// 3.1 Model 1: ICT 2022 — Virgin FVG Inversion Failure
+const tradeIct2022 = {
   ...baseTradeBuy,
-  modelId: "retail_trap_inducement",
-  evidence: {
-    sweepExtreme: 1.0840,
-    retailBounceExtreme: 1.0870,
-    formationTime: 1700030000,
+  modelId: "ict_2022",
+  stagedLevel: {
+    fvg: { top: 1.0860, bottom: 1.0845, ce: 1.08525 },
   },
 };
-const originBreachedBars = [
-  { time: 1700030900, open: 1.0850, high: 1.0852, low: 1.0835, close: 1.0836 }, // closed below sweepExtreme (1.0840)
+const invertedFvgBars = [
+  { open: 1.0855, high: 1.0858, low: 1.0838, close: 1.0840 }, // closed below fvg.bottom (1.0845)
 ];
-const originBreachResult = evaluateModelSpecificIntegrity(tradeTrapInducement, { M15: originBreachedBars });
-assert("M15 close below trap sweepExtreme triggers RETAIL_TRAP_ORIGIN_BREACHED", originBreachResult.pass === false && originBreachResult.vetoes[0]?.code === "RETAIL_TRAP_ORIGIN_BREACHED", originBreachResult);
+const ictFvgInvertResult = evaluateModelSpecificIntegrity(tradeIct2022, { M15: invertedFvgBars });
+assert("M15 close below virgin FVG floor triggers FVG_INVERTED_FAILURE", ictFvgInvertResult.pass === false && ictFvgInvertResult.vetoes[0]?.code === "FVG_INVERTED_FAILURE", ictFvgInvertResult);
 
-// Clean Retail Trap Inducement holding above sweepExtreme and below retailBounceExtreme
-const cleanTrapBars = [
-  { time: 1700030900, open: 1.0860, high: 1.0862, low: 1.0848, close: 1.0852 },
+// Clean ICT 2022 FVG holding above floor
+const cleanFvgBars = [
+  { open: 1.0860, high: 1.0862, low: 1.0848, close: 1.0852 }, // low tapped 1.0848, closed at 1.0852 inside FVG
 ];
-const cleanTrapResult = evaluateModelSpecificIntegrity(tradeTrapInducement, { M15: cleanTrapBars }, 1.0852);
-assert("Clean Retail Trap setup holding origin and untapped stops passes check", cleanTrapResult.pass === true && cleanTrapResult.score === 25, cleanTrapResult);
+const cleanIctResult = evaluateModelSpecificIntegrity(tradeIct2022, { M15: cleanFvgBars });
+assert("Clean FVG tap holding above floor passes ICT 2022 check", cleanIctResult.pass === true && cleanIctResult.score === 25, cleanIctResult);
 
-// 3.2 Retail Confirmation Stops Already Swept prior to limit fill (bar post-formation)
-const stopsSweptBars = [
-  { time: 1700030900, open: 1.0862, high: 1.0874, low: 1.0854, close: 1.0856 }, // high >= retailBounceExtreme (1.0870)
+// 3.2 Model 2: Turtle Soup — Runaway Breakout vs Sweep Reclaim
+const tradeTurtle = {
+  ...baseTradeBuy,
+  modelId: "turtle_soup",
+  stagedLevel: {
+    sweptLevel: 1.0850,
+  },
+  initialRiskDistance: 0.0020,
+};
+const runawayBreakoutBars = [
+  { open: 1.0840, high: 1.0842, low: 1.0820, close: 1.0822 }, // closed at 1.0822 (well below 1.0850 - 0.0024 = 1.0826)
 ];
-const stopsSweptBarResult = evaluateModelSpecificIntegrity(tradeTrapInducement, { M15: stopsSweptBars }, 1.0856);
-assert("Post-formation bar sweeping retailBounceExtreme triggers RETAIL_STOPS_ALREADY_SWEPT", stopsSweptBarResult.pass === false && stopsSweptBarResult.vetoes[0]?.code === "RETAIL_STOPS_ALREADY_SWEPT", stopsSweptBarResult);
+const turtleRunawayResult = evaluateModelSpecificIntegrity(tradeTurtle, { M15: runawayBreakoutBars });
+assert("Closed bar well below swept level triggers SWEEP_FAILED_BREAKOUT", turtleRunawayResult.pass === false && turtleRunawayResult.vetoes[0]?.code === "SWEEP_FAILED_BREAKOUT", turtleRunawayResult);
 
-// 3.3 Live price already sweeping retail stops prior to fill
-const stopsSweptLiveResult = evaluateModelSpecificIntegrity(tradeTrapInducement, { M15: cleanTrapBars }, 1.0872);
-assert("Live price sweeping retailBounceExtreme before limit fill triggers RETAIL_STOPS_ALREADY_SWEPT", stopsSweptLiveResult.pass === false && stopsSweptLiveResult.vetoes[0]?.code === "RETAIL_STOPS_ALREADY_SWEPT", stopsSweptLiveResult);
+const cleanTurtleBars = [
+  { open: 1.0855, high: 1.0858, low: 1.0846, close: 1.0852 }, // pierced 1.0850 down to 1.0846, closed back at 1.0852
+];
+const cleanTurtleResult = evaluateModelSpecificIntegrity(tradeTurtle, { M15: cleanTurtleBars });
+assert("Clean liquidity raid and wick reclaim passes Turtle Soup check", cleanTurtleResult.pass === true && cleanTurtleResult.score === 25, cleanTurtleResult);
 
-// 3.4 All 4 Retail Trap models share origin + stop integrity enforcement
-for (const modelId of ["retail_trap_trendline", "retail_trap_breakout", "retail_trap_shallow_pda"]) {
-  const resValid = evaluateModelSpecificIntegrity({ ...tradeTrapInducement, modelId }, { M15: cleanTrapBars }, 1.0852);
-  const resInvalid = evaluateModelSpecificIntegrity({ ...tradeTrapInducement, modelId }, { M15: originBreachedBars }, 1.0836);
-  assert(`${modelId} enforces clean pass and RETAIL_TRAP_ORIGIN_BREACHED guard`, resValid.pass === true && resInvalid.vetoes[0]?.code === "RETAIL_TRAP_ORIGIN_BREACHED", { resValid, resInvalid });
-}
+// 3.3 Model 3: Breaker Block — Breaker Structure Broken
+const tradeBreaker = {
+  ...baseTradeBuy,
+  modelId: "breaker_block",
+  stagedLevel: {
+    breaker: { top: 1.0865, bottom: 1.0848 },
+  },
+};
+const breakerBrokenBars = [
+  { open: 1.0850, high: 1.0852, low: 1.0840, close: 1.0844 }, // closed below breaker.bottom (1.0848)
+];
+const breakerBrokenResult = evaluateModelSpecificIntegrity(tradeBreaker, { M15: breakerBrokenBars });
+assert("Candle close below breaker bottom triggers BREAKER_STRUCTURE_BROKEN", breakerBrokenResult.pass === false && breakerBrokenResult.vetoes[0]?.code === "BREAKER_STRUCTURE_BROKEN", breakerBrokenResult);
+
+const cleanBreakerBars = [
+  { open: 1.0862, high: 1.0865, low: 1.0850, close: 1.0855 }, // tested inside breaker [1.0848, 1.0865]
+];
+const cleanBreakerResult = evaluateModelSpecificIntegrity(tradeBreaker, { M15: cleanBreakerBars });
+assert("Retest holding inside breaker passes Breaker Block check", cleanBreakerResult.pass === true && cleanBreakerResult.score === 25, cleanBreakerResult);
+
+// 3.4 Model 4: OTE Continuation — 100% Swing Anchor Invalidation
+const tradeOte = {
+  ...baseTradeBuy,
+  modelId: "ote_continuation",
+  stagedLevel: {
+    ote: { swingOrigin: 1.0835, fib62: 1.0860, fib79: 1.0845 },
+  },
+};
+const oteBreachedBars = [
+  { open: 1.0840, high: 1.0842, low: 1.0830, close: 1.0832 }, // closed below swingOrigin (1.0835)
+];
+const oteBreachedResult = evaluateModelSpecificIntegrity(tradeOte, { M15: oteBreachedBars });
+assert("Close beyond 100% retracement triggers OTE_SWING_ANCHOR_BREACHED", oteBreachedResult.pass === false && oteBreachedResult.vetoes[0]?.code === "OTE_SWING_ANCHOR_BREACHED", oteBreachedResult);
+
+const cleanOteBars = [
+  { open: 1.0865, high: 1.0868, low: 1.0848, close: 1.0852 }, // tapped 62-79% pocket, held above 1.0835
+];
+const cleanOteResult = evaluateModelSpecificIntegrity(tradeOte, { M15: cleanOteBars });
+assert("Clean retracement into 62-79% pocket passes OTE check", cleanOteResult.pass === true && cleanOteResult.score === 25, cleanOteResult);
 
 // ---------------------------------------------------------------------------
 // 4. Pillar 4: External Market & Macro Regime
@@ -199,8 +239,8 @@ console.log("\n--- 5. Testing Master Coordinator validatePreEntrySetup ---");
 
 // 5.1 Fully valid setup -> PROCEED, Score 100/100
 const fullValidResult = await validatePreEntrySetup({
-  trade: tradeTrapInducement,
-  frames: { M15: cleanTrapBars },
+  trade: tradeIct2022,
+  frames: { M15: cleanFvgBars },
   currentPrice: 1.0852,
   brain: alignedBrain,
   config: { allowedTimeSlots: { dead_zone: false } },
@@ -212,11 +252,11 @@ assert("Fully valid setup returns action: PROCEED", fullValidResult.action === "
 assert("Fully valid setup receives perfect 100/100 score", fullValidResult.score === 100, fullValidResult.score);
 assert("Fully valid setup has zero vetoes", fullValidResult.vetoes.length === 0, fullValidResult.vetoes);
 
-// 5.2 Invalidated setup (Trap origin breached + Macro bias inverted) -> VETO
+// 5.2 Invalidated setup (FVG failed + Macro bias inverted) -> VETO
 const invalidatedSetupResult = await validatePreEntrySetup({
-  trade: tradeTrapInducement,
-  frames: { M15: originBreachedBars },
-  currentPrice: 1.0836,
+  trade: tradeIct2022,
+  frames: { M15: invertedFvgBars },
+  currentPrice: 1.0840,
   brain: invertedBrain,
   config: { allowedTimeSlots: { dead_zone: false } },
   now: new Date("2026-10-07T15:30:00+03:00"),
@@ -224,7 +264,7 @@ const invalidatedSetupResult = await validatePreEntrySetup({
 
 assert("Invalidated setup returns ok: false", invalidatedSetupResult.ok === false, invalidatedSetupResult.ok);
 assert("Invalidated setup returns action: VETO", invalidatedSetupResult.action === "VETO", invalidatedSetupResult.action);
-assert("Invalidated setup captures specific structural reasons", invalidatedSetupResult.vetoes.some(v => v.code === "RETAIL_TRAP_ORIGIN_BREACHED"), invalidatedSetupResult.reasons);
+assert("Invalidated setup captures specific structural reasons", invalidatedSetupResult.vetoes.some(v => v.code === "FVG_INVERTED_FAILURE"), invalidatedSetupResult.reasons);
 assert("Invalidated setup captures external macro reason", invalidatedSetupResult.vetoes.some(v => v.code === "MACRO_BIAS_INVERTED"), invalidatedSetupResult.reasons);
 
 console.log("\n===============================================================================");

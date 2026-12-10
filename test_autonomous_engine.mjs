@@ -5,7 +5,7 @@
 //   3. Universe Opportunity Scanner Logic (scanner.js)
 //   4. Trade State Machine & Position Management (engine.js)
 
-import { SCENARIOS, isScalpEnabled, resolveScenarioForPair } from "./lib/autonomous/scenarios.js";
+import { SCENARIOS, resolveScenarioForPair } from "./lib/autonomous/scenarios.js";
 import { selectOptimalEntryLevel } from "./lib/autonomous/levels.js";
 import { DEFAULT_AUTONOMOUS_CONFIG, validateAutonomousConfig } from "./lib/autonomous/store.js";
 import {
@@ -105,27 +105,27 @@ const resDay = resolveScenarioForPair({
 assert(resDay.scenario.id === "day", "Forced day mode returns DAY scenario (4H-15M)");
 assert(resDay.scenario.minRR === 2.0, "Day trade scenario enforces minimum 2.0R");
 
-// 2. Legacy Horizon Compatibility & Strict DAY Enforcement
+// 2. Forced Scalp Mode (30M-5M)
 const resScalp = resolveScenarioForPair({
   symbol: "EURUSD",
   brain: { conviction: 85, allowedToLong: true },
   ranges: { ranges: { M15: { coveragePct: 30 } } },
   config: { horizonMode: "scalp" },
 });
-assert(resScalp.scenario.id === "day", "Legacy scalp request normalizes to strict DAY scenario (4H-15M)");
-assert(resScalp.scenario.minRR === 2.0, "Strict DAY scenario enforces minimum 2.0R");
+assert(resScalp.scenario.id === "scalp", "Forced scalp mode returns SCALP scenario (30M-5M)");
+assert(resScalp.scenario.minRR === 1.5, "Scalp scenario enforces minimum 1.5R");
 
-// 3. Legacy Swing Request -> DAY Expansion (1D-1H excluded)
+// 3. Forced Swing Mode (1D-1H)
 const resSwing = resolveScenarioForPair({
   symbol: "EURUSD",
   brain: { conviction: 85, allowedToLong: true },
   ranges: { ranges: { H4: { coveragePct: 30 } } },
   config: { horizonMode: "swing" },
 });
-assert(resSwing.scenario.id === "day", "Legacy swing request normalizes to strict DAY scenario (4H-15M)");
-assert(SCENARIOS.SWING === SCENARIOS.DAY && SCENARIOS.SCALP === SCENARIOS.DAY, "Backward-compat horizon aliases point to DAY");
+assert(resSwing.scenario.id === "swing", "Forced swing mode returns SWING scenario (1D-1H)");
+assert(resSwing.scenario.minRR === 2.8, "Swing scenario enforces minimum 2.8R");
 
-// 4. Adaptive Mode -> DAY Expansion
+// 4. Adaptive Mode: High HTF runway + HTF Target DOL + dominant 4H order flow -> SWING
 const resAdaptiveSwing = resolveScenarioForPair({
   symbol: "EURUSD",
   brain: {
@@ -134,32 +134,32 @@ const resAdaptiveSwing = resolveScenarioForPair({
     fvgOrderFlow: "BULLISH_DOMINANT",
     targetDOL: { name: "PWH External Buy-side Liquidity", price: 1.1200 },
   },
-  ranges: { ranges: { H4: { coveragePct: 25 } } },
+  ranges: { ranges: { H4: { coveragePct: 25 } } }, // 75% runway open!
   config: { horizonMode: "adaptive" },
 });
-assert(resAdaptiveSwing.scenario.id === "day", "Adaptive mode always selects DAY scenario");
-assert(resAdaptiveSwing.mode === "day", "Mode resolved cleanly as day");
+assert(resAdaptiveSwing.scenario.id === "swing", "Adaptive mode selects SWING when HTF runway >= 55% and HTF DOL present");
+assert(resAdaptiveSwing.mode === "adaptive_swing", "Mode marked as adaptive_swing");
 
 console.log("\n=======================================================");
 console.log("TEST SUITE 2: Dynamic Level Selection & Confluence Scoring");
 console.log("=======================================================");
 
-// Mock candle bars for setup (30+ bars required for institutional closed-bar scan)
+// Mock candle bars for setup
 function createImpulseBars() {
   const bars = [];
   const baseTime = 1700000000;
   // Consolidating
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 15; i++) {
     bars.push({ time: baseTime + i * 3600, open: 1.0800, high: 1.0820, low: 1.0790, close: 1.0810, v: 100 });
   }
-  // Order Block down-candle
-  bars.push({ time: baseTime + 26 * 3600, open: 1.0810, high: 1.0815, low: 1.0770, close: 1.0780, v: 150 });
-  // Impulse displacement up creating FVG
-  bars.push({ time: baseTime + 27 * 3600, open: 1.0785, high: 1.0860, low: 1.0780, close: 1.0850, v: 500 });
-  bars.push({ time: baseTime + 28 * 3600, open: 1.0855, high: 1.0920, low: 1.0845, close: 1.0910, v: 600 });
-  bars.push({ time: baseTime + 29 * 3600, open: 1.0910, high: 1.0970, low: 1.0900, close: 1.0960, v: 550 });
+  // Order Block down-candle at bar 15
+  bars.push({ time: baseTime + 15 * 3600, open: 1.0810, high: 1.0815, low: 1.0770, close: 1.0780, v: 150 });
+  // Impulse displacement up bars 16-18 creating FVG
+  bars.push({ time: baseTime + 16 * 3600, open: 1.0785, high: 1.0860, low: 1.0780, close: 1.0850, v: 500 });
+  bars.push({ time: baseTime + 17 * 3600, open: 1.0855, high: 1.0920, low: 1.0845, close: 1.0910, v: 600 });
+  bars.push({ time: baseTime + 18 * 3600, open: 1.0910, high: 1.0970, low: 1.0900, close: 1.0960, v: 550 });
   // Retracing slightly at current price
-  bars.push({ time: baseTime + 30 * 3600, open: 1.0960, high: 1.0965, low: 1.0930, close: 1.0940, v: 200 });
+  bars.push({ time: baseTime + 19 * 3600, open: 1.0960, high: 1.0965, low: 1.0930, close: 1.0940, v: 200 });
   return bars;
 }
 
@@ -171,11 +171,10 @@ const mockFrames = {
 };
 
 const testCandidate = {
-  id: "retail_trap_inducement",
-  modelId: "retail_trap_inducement",
-  name: "S/R Inducement Sweep & Snap",
-  badge: "S/R Inducement",
-  tf: "M15",
+  id: "ict_2022",
+  name: "ICT 2022 Mentorship Model",
+  badge: "ICT 2022",
+  tf: "M5",
   entry: 1.0850,
   sl: 1.0780,
   tp: 1.1050,
@@ -184,23 +183,29 @@ const testCandidate = {
   meetsMinRR: true,
   confluenceScore: 78,
   targets: [
-    { id: "tp1", price: 1.0900, fraction: 0.55 },
-    { id: "tp2", price: 1.0980, fraction: 0.25 },
-    { id: "tp3", price: 1.1050, fraction: 0.20 },
+    { id: "tp1", price: 1.0920, fraction: 0.333 },
+    { id: "tp2", price: 1.1050, fraction: 0.667 },
   ],
   evidence: {
     formationTime: 1700000000,
-    retailZone: { type: "EQL", price: 1.0790 },
-    retailConfirmation: { type: "BOUNCE", time: 1699990000 },
-    retailStopsPrice: 1.0895,
-    sweepExtreme: 1.0770,
-    displacement: { valid: true, atr10: 0.0025, bodyRatio: 0.72 },
-    touches: 2,
-    levelPrice: 1.0790,
+    raid: {
+      dir: 1,
+      raidIndex: 10,
+      reclaimIndex: 11,
+      levelPrice: 1.0790,
+      extreme: 1.0770,
+      confirmationTime: 1699990000,
+      raidTime: 1700000000,
+    },
+    mss: {
+      index: 13,
+      displacement: { valid: true },
+      brokenPivot: { price: 1.0820, confirmedAt: 5 },
+    },
     fvg: {
       dir: 1,
       eligible: true,
-      born: 25,
+      born: 14,
       top: 1.0860,
       bottom: 1.0840,
       state: "VIRGIN",
@@ -211,7 +216,7 @@ const testCandidate = {
 const levelRes = selectOptimalEntryLevel({
   symbol: "EURUSD",
   dir: 1, // BUY
-  scenario: SCENARIOS.DAY,
+  scenario: SCENARIOS.INTRADAY,
   frames: mockFrames,
   ranges: {
     ranges: {
@@ -225,7 +230,7 @@ const levelRes = selectOptimalEntryLevel({
     ],
   },
   targetDOL: { name: "4H EQH BSL", price: 1.1050 },
-  config: { minRR: 2.0, candidate: testCandidate, now: Date.parse("2026-10-06T14:30:00Z") },
+  config: { minRR: 2.0, candidate: testCandidate },
 });
 
 assert(levelRes !== null, "Successfully discovered candidate institutional levels");
@@ -245,7 +250,7 @@ assert(cfg.riskPerTradePct === 1.0, "Default risk per trade is 1.0%");
 assert(cfg.accountSize === 50000, "Default account size is $50,000");
 const calculatedRiskUsd = cfg.accountSize * (cfg.riskPerTradePct / 100);
 assert(calculatedRiskUsd === 500, "1.0% risk on $50,000 equals exactly $500.00");
-assert(cfg.breakevenTriggerR === 0.70, "Breakeven arms dynamically at +0.70R");
+assert(cfg.breakevenTriggerR === 1.5, "Breakeven arms dynamically at +1.5R");
 assert(cfg.trailStopTriggerR === 2.5, "Trailing stop arms dynamically at +2.5R");
 
 console.log("\n=======================================================");
@@ -389,21 +394,23 @@ assert(slotCustomNy.shortBadge === "NYKZ 14:00-22:00", "Custom slot timings refl
 assert(slotCustomNy.startMinute === 840 && slotCustomNy.endMinute === 1320, "startMinute and endMinute dynamically updated from custom timings");
 
 console.log("\n=======================================================");
-console.log("TEST SUITE 6: The 4 Canonical Retail Trap Entry Models");
+console.log("TEST SUITE 6: The 5 Core Institutional Entry Models");
 console.log("=======================================================");
 
 // 1. Verify Entry Model Definitions
-assert(Object.keys(ENTRY_MODEL_DEFINITIONS).length === 4, "Exactly 4 canonical Retail Trap entry models defined");
-assert(ENTRY_MODEL_DEFINITIONS.RETAIL_TRAP_INDUCEMENT.id === "retail_trap_inducement", "Model 1: S/R Inducement Sweep & Snap defined");
-assert(ENTRY_MODEL_DEFINITIONS.RETAIL_TRAP_TRENDLINE.id === "retail_trap_trendline", "Model 2: Retail Trendline Trap defined");
-assert(ENTRY_MODEL_DEFINITIONS.RETAIL_TRAP_BREAKOUT.id === "retail_trap_breakout", "Model 3: Range Breakout Fakeout Trap defined");
-assert(ENTRY_MODEL_DEFINITIONS.RETAIL_TRAP_SHALLOW_PDA.id === "retail_trap_shallow_pda", "Model 4: Shallow PDA Inducement defined");
+assert(Object.keys(ENTRY_MODEL_DEFINITIONS).length >= 6, "At least 6 institutional entry models defined");
+assert(ENTRY_MODEL_DEFINITIONS.ICT_2022.id === "ict_2022", "Model 1: ICT 2022 Mentorship defined");
+assert(ENTRY_MODEL_DEFINITIONS.TURTLE_SOUP.id === "turtle_soup", "Model 2: Turtle Soup Liquidity Raid defined");
+assert(ENTRY_MODEL_DEFINITIONS.BREAKER_BLOCK.id === "breaker_block", "Model 3: Breaker Block & Mitigation defined");
+assert(ENTRY_MODEL_DEFINITIONS.OTE_CONTINUATION.id === "ote_continuation", "Model 4: OTE Trend Expansion defined");
+assert(ENTRY_MODEL_DEFINITIONS.SILVER_BULLET.id === "silver_bullet", "Model 5: ICT Silver Bullet defined");
+assert(ENTRY_MODEL_DEFINITIONS.DISPLACEMENT_BREAKOUT.id === "displacement_breakout", "Model 6: Displacement Momentum Breakout defined");
 
 // 2. Evaluate All Entry Models on Impulse & Liquidity Bars
 const modelsEval = evaluateAllEntryModels({
   symbol: "EURUSD",
   dir: 1, // BUY
-  scenario: SCENARIOS.DAY,
+  scenario: SCENARIOS.INTRADAY,
   frames: mockFrames,
   ranges: {
     ranges: {
@@ -417,7 +424,7 @@ const modelsEval = evaluateAllEntryModels({
     ],
   },
   targetDOL: { name: "4H EQH BSL", price: 1.1050 },
-  config: { minRR: 2.0, candidate: testCandidate, now: Date.parse("2026-10-06T14:30:00Z") },
+  config: { minRR: 2.0, candidate: testCandidate },
   brain: { conviction: 82, fvgOrderFlow: "BULLISH_DOMINANT" },
 });
 
@@ -434,15 +441,15 @@ assert(Array.isArray(modelsEval.allCandidates) && modelsEval.allCandidates.lengt
 console.log("\n=======================================================");
 console.log("TEST SUITE 6B: Adversarial Model & Geometry Gates");
 console.log("=======================================================");
-const strictCandidate = { ...testCandidate, modelId: "retail_trap_inducement" };
+const strictCandidate = { ...testCandidate, modelId: "ict_2022" };
 const disabledModel = evaluateAllEntryModels({
   symbol: "EURUSD",
   dir: 1,
-  scenario: SCENARIOS.DAY,
+  scenario: SCENARIOS.INTRADAY,
   frames: mockFrames,
   ranges: { ranges: { H1: { high: 1.0970, low: 1.0770, tf: "H1" }, H4: { high: 1.0970, low: 1.0770, tf: "H4" } } },
   targetDOL: { name: "4H EQH BSL", price: 1.1050 },
-  config: { minRR: 2.0, candidate: strictCandidate, enabledModels: { retail_trap_inducement: false }, now: Date.parse("2026-10-06T14:30:00Z") },
+  config: { minRR: 2.0, candidate: strictCandidate, enabledModels: { ict_2022: false } },
   brain: { conviction: 82, fvgOrderFlow: "BULLISH_DOMINANT" },
 });
 assert(disabledModel?.permitted === false, "A disabled entry model cannot be execution-permitted");
@@ -451,11 +458,11 @@ assert(disabledModel?.vetoes?.some((v) => v.code === "MODEL_DISABLED"), "Disable
 const noEnabledModels = evaluateAllEntryModels({
   symbol: "EURUSD",
   dir: 1,
-  scenario: SCENARIOS.DAY,
+  scenario: SCENARIOS.INTRADAY,
   frames: mockFrames,
   ranges: { ranges: { H1: { high: 1.0970, low: 1.0770, tf: "H1" }, H4: { high: 1.0970, low: 1.0770, tf: "H4" } } },
   targetDOL: { name: "4H EQH BSL", price: 1.1050 },
-  config: { minRR: 2.0, enabledModels: { retail_trap_inducement: false, retail_trap_trendline: false, retail_trap_breakout: false, retail_trap_shallow_pda: false }, now: Date.parse("2026-10-06T14:30:00Z") },
+  config: { minRR: 2.0, enabledModels: { ict_2022: false, turtle_soup: false, breaker_block: false, ote_continuation: false, silver_bullet: false } },
   brain: { conviction: 82, fvgOrderFlow: "BULLISH_DOMINANT" },
 });
 assert(noEnabledModels === null, "Disabling every entry model yields no candidate instead of a diagnostic fallback");
@@ -463,7 +470,7 @@ assert(noEnabledModels === null, "Disabling every entry model yields no candidat
 const executionVeto = evaluateExecutionVetoes({
   symbol: "EURUSD", dir: 1, entry: 1.0850, sl: 1.0820,
   brain: { macroDir: 1, allowedToLong: true, targetDOL: { price: 1.1050, direction: 1, targetSide: "BSL", state: "UNCONSUMED", causal: true, confirmationTime: 1 } },
-  config: { now: Date.parse("2026-10-06T14:30:00Z"), enabledModels: { retail_trap_inducement: false } },
+  config: { now: Date.now(), enabledModels: { ict_2022: false } },
   candidate: { ...strictCandidate },
 });
 assert(executionVeto.permitted === false, "Execution vetoes do not let confluence bypass model authorization");
@@ -473,7 +480,7 @@ assert(executionVeto.vetoes.some((v) => v.code === "MODEL_DISABLED"), "Direct ex
 const optLevel = selectOptimalEntryLevel({
   symbol: "EURUSD",
   dir: 1,
-  scenario: SCENARIOS.DAY,
+  scenario: SCENARIOS.INTRADAY,
   frames: mockFrames,
   ranges: {
     ranges: {
@@ -1126,23 +1133,17 @@ console.log("=======================================================");
   assert(bePrice >= tradeSim.entryPrice, `Breakeven price is safely at/above entry: ${bePrice} >= ${tradeSim.entryPrice}`);
   assert(bePrice > tradeSim.slPrice, `Breakeven SL trails strictly forward from initial SL: ${bePrice} > ${tradeSim.slPrice}`);
 
-  // 14.2 Exit Scenario A: Banked partial (> +0.25R) is WIN (closed_tp), while net BE ([-0.25R, +0.25R]) is closed_be
+  // 14.2 Exit Scenario A: Retracement to Breakeven after 40% booked at 50% target
+  // 40% was booked at +1.5R -> banked profit = 0.40 * 1.5R = +0.60R
+  // Stopped out at Breakeven SL -> realizedR on runner = 0
   const tradeAfterBE = {
     ...tradeSim,
     halfTargetBooked: true,
     isBreakeven: true,
     realizedR: 0.60,
   };
-  const termStatusPartialWin = determineTerminalStatus(tradeAfterBE, 0.60, "breakeven");
-  assert(termStatusPartialWin === "closed_tp", "Trade stopped at BE after +0.60R banked partial is categorized as closed_tp");
-
-  const tradeTrueBE = {
-    ...tradeSim,
-    isBreakeven: true,
-    realizedR: 0.05,
-  };
-  const termStatusBE = determineTerminalStatus(tradeTrueBE, 0.05, "breakeven");
-  assert(termStatusBE === "closed_be", "Trade exited near 0R at BE is accurately categorized as closed_be");
+  const termStatusBE = determineTerminalStatus(tradeAfterBE, 0.60, "breakeven");
+  assert(termStatusBE === "closed_be", "Trade stopped at BE after 40% partial is accurately categorized as closed_be");
 
   // 14.3 Exit Scenario B: Runner continues to full target (3.0R)
   // 40% booked at 1.5R (+0.60R), 60% runner booked at 3.0R (+1.80R) -> Total Realized = +2.40R
@@ -1166,24 +1167,24 @@ console.log("=======================================================");
     symbolSpec: { digits: 5, point: 0.00001 },
   };
 
-  // Test calculatePropFirmTp: enforces >= 1.0R floor while preserving structural high-RR targets
-  assert(calculatePropFirmTp(1.0850, 1.0820, 1, 0.5, 5).targetRR === 1.0, "Prop-firm TP enforces minimum 1.0R floor");
-  assert(calculatePropFirmTp(1.0850, 1.0820, 1, 0.5, 5).tpPrice === 1.0880, "Prop-firm TP price enforces 1.0R floor at 1.0880");
-  assert(calculatePropFirmTp(1.0850, 1.0820, 1, 3.5, 5).targetRR === 3.5, "Prop-firm TP preserves uncapped 3.5R structural target");
-  assert(calculatePropFirmTp(1.0850, 1.0820, 1, 3.5, 5).tpPrice === 1.0955, "Prop-firm TP price preserves 3.5R at 1.0955");
+  // Test calculatePropFirmTp clamping to [1.5, 3.0]
+  assert(calculatePropFirmTp(1.0850, 1.0820, 1, 1.2, 5).targetRR === 1.5, "Prop-firm TP clamps below 1.5R to 1.5R");
+  assert(calculatePropFirmTp(1.0850, 1.0820, 1, 1.2, 5).tpPrice === 1.0895, "Prop-firm TP price clamps below 1.5R to 1.0895");
+  assert(calculatePropFirmTp(1.0850, 1.0820, 1, 3.5, 5).targetRR === 3.0, "Prop-firm TP clamps above 3.0R to 3.0R");
+  assert(calculatePropFirmTp(1.0850, 1.0820, 1, 3.5, 5).tpPrice === 1.0940, "Prop-firm TP price clamps above 3.0R to 1.0940");
   assert(calculatePropFirmTp(1.0850, 1.0820, 1, 2.0, 5).targetRR === 2.0, "Prop-firm TP retains valid 2.0R");
   assert(calculatePropFirmTp(1.0850, 1.0820, 1, 2.0, 5).tpPrice === 1.0910, "Prop-firm TP retains valid 2.0R price 1.0910");
 
-  // Step 1: Price reaches 0.74R (1.08722) -> SL moves to half risk (1.0835)
-  const actionHalf = evaluatePropFirmSafeAction(propTrade, 1.08722, 0.74, propTrade.symbolSpec);
-  assert(actionHalf.action === "reduce_sl_half", `At 0.74R price move, action is reduce_sl_half: got ${actionHalf.action}`);
-  assert(actionHalf.newSl === 1.0835, `Half risk SL is 1.0835 (-0.5R initial risk): got ${actionHalf.newSl}`);
+  // Step 1: Price reaches 1.0R (1.0880) -> SL moves to half risk (1.0835)
+  const action1R = evaluatePropFirmSafeAction(propTrade, 1.0880, 1.0, propTrade.symbolSpec);
+  assert(action1R.action === "reduce_sl_half", `At 1.0R price move, action is reduce_sl_half: got ${action1R.action}`);
+  assert(action1R.newSl === 1.0835, `Half risk SL is 1.0835 (-0.5R initial risk): got ${action1R.newSl}`);
 
-  // Step 2: Price reaches 0.85R (1.08755) -> SL moves to breakeven (threshold 0.78R for 2.0R setup)
+  // Step 2: Price reaches 1.5R (1.0895) -> SL moves to breakeven
   const propTradeAtHalfRisk = { ...propTrade, slHalfMoved: true, slPrice: 1.0835 };
-  const actionBE = evaluatePropFirmSafeAction(propTradeAtHalfRisk, 1.08755, 0.85, propTrade.symbolSpec);
-  assert(actionBE.action === "breakeven", `At 0.85R price move, action is breakeven: got ${actionBE.action}`);
-  assert(actionBE.newSl >= 1.0850, `Breakeven SL is at/above entry: got ${actionBE.newSl}`);
+  const action1_5R = evaluatePropFirmSafeAction(propTradeAtHalfRisk, 1.0895, 1.5, propTrade.symbolSpec);
+  assert(action1_5R.action === "breakeven", `At 1.5R price move, action is breakeven: got ${action1_5R.action}`);
+  assert(action1_5R.newSl >= 1.0850, `Breakeven SL is at/above entry: got ${action1_5R.newSl}`);
 
   // Step 3: Special rule: If TP itself is 1.5R, full quantity booked at 1.5R
   const propTradeTP1_5 = { ...propTrade, tpPrice: 1.0895, targetRR: 1.5 };
@@ -1296,7 +1297,7 @@ console.log("=======================================================");
   assert(updatedSwingDoc.targetRR === 8.5, `Swing trading is exempt from 5.0R clamp: targetRR is ${updatedSwingDoc.targetRR}R`);
   assert(updatedSwingDoc.tpPrice === 1.1105, `Swing TP accurately set to 8.5R price (1.1105): got ${updatedSwingDoc.tpPrice}`);
 
-  // 15.4 Prop-Firm Safe Model Modification: Honors natural high-RR target (uncapped)
+  // 15.4 Prop-Firm Safe Model Clamping: Strictly clamped to [1.5, 3.0] bracket
   const propTradeDoc = {
     _id: new ObjectId("650000000000000000000078"),
     symbol: "EURUSD",
@@ -1314,8 +1315,8 @@ console.log("=======================================================");
   const resPropClamp = await testEngine.modifyTradeTarget(propTradeDoc._id, { targetRR: 4.0 });
   assert(resPropClamp.ok === true, "modifyTradeTarget succeeds for prop-firm safe trade");
   const updatedPropDoc = mockDbTrades.get(String(propTradeDoc._id));
-  assert(updatedPropDoc.targetRR === 4.0, `Prop-firm trade preserves requested 4.0R target: got ${updatedPropDoc.targetRR}R`);
-  assert(updatedPropDoc.tpPrice === 1.0970, `Prop-firm TP set to 4.0R price (1.0970): got ${updatedPropDoc.tpPrice}`);
+  assert(updatedPropDoc.targetRR === 3.0, `Prop-firm trade clamped to 3.0R upper limit: got ${updatedPropDoc.targetRR}R`);
+  assert(updatedPropDoc.tpPrice === 1.0940, `Prop-firm TP clamped to 3.0R price (1.0940): got ${updatedPropDoc.tpPrice}`);
 }
 
 console.log("\n=======================================================");
@@ -1411,11 +1412,11 @@ console.log("=======================================================");
 
 // --- 17.3 Entry Model & Management Code Categorization ---
 {
-  assert(getModelCode("retail_trap_inducement").code === 1 && getModelCode("retail_trap_inducement").short === "RT1", "S/R Inducement Trap maps to code 1 (RT1)");
-  assert(getModelCode("retail_trap_trendline").code === 2 && getModelCode("retail_trap_trendline").short === "RT2", "Trendline Trap maps to code 2 (RT2)");
-  assert(getModelCode("retail_trap_breakout").code === 3 && getModelCode("retail_trap_breakout").short === "RT3", "Breakout Fakeout Trap maps to code 3 (RT3)");
-  assert(getModelCode("retail_trap_shallow_pda").code === 4 && getModelCode("retail_trap_shallow_pda").short === "RT4", "Shallow PDA Inducement maps to code 4 (RT4)");
-  assert(getModelCode("legacy_unknown").code === 9 && getModelCode("legacy_unknown").short === "RT0", "Fallback model maps to code 9 (RT0)");
+  assert(getModelCode("ict_2022").code === 1 && getModelCode("ict_2022").short === "M1", "ICT 2022 maps to code 1 (M1)");
+  assert(getModelCode("turtle_soup").code === 2 && getModelCode("turtle_soup").short === "M2", "Turtle Soup maps to code 2 (M2)");
+  assert(getModelCode("breaker_block").code === 3 && getModelCode("breaker_block").short === "M3", "Breaker Block maps to code 3 (M3)");
+  assert(getModelCode("ote_continuation").code === 4 && getModelCode("ote_continuation").short === "M4", "OTE Trend maps to code 4 (M4)");
+  assert(getModelCode("silver_bullet").code === 5 && getModelCode("silver_bullet").short === "M5", "Silver Bullet maps to code 5 (M5)");
 
   assert(getManagementCode("milestone_50").code === 1 && getManagementCode("milestone_50").short === "MG1", "50% Milestone + BE maps to management code 1 (MG1)");
   assert(getManagementCode("prop_firm_safe").code === 2 && getManagementCode("prop_firm_safe").short === "MG2", "Prop-Firm Safe maps to code 2 (MG2)");
@@ -1424,46 +1425,46 @@ console.log("=======================================================");
 
 // --- 17.4 Deterministic Decimal Magic Number Encoding & Decoding ---
 {
-  // Example 1: NAS100 4H-15M Day Trade with Retail Trap Inducement (Code 1), 50% Milestone Management, FTMO Account Tier 01
+  // Example 1: NAS100 4H-15M Day Trade with ICT 2022, 50% Milestone Management, FTMO Account Tier 01
   const magic1 = encodeDecimalMagic({
     symbol: "NAS100",
     horizon: "4H-15M",
-    modelId: "retail_trap_inducement",
+    modelId: "ict_2022",
     management: "milestone_50",
     accountTier: 1,
   });
-  assert(magic1 === 23121101, `NAS100 Day Trade RetailTrapInducement Milestone50 Tier 1: expected 23121101, got ${magic1}`);
+  assert(magic1 === 23121101, `NAS100 Day Trade ICT2022 Milestone50 Tier 1: expected 23121101, got ${magic1}`);
 
   const decoded1 = decodeDecimalMagic(magic1);
   assert(decoded1.valid === true, "Decoded magic1 is valid");
   assert(decoded1.prefix === 23, "Decoded prefix is 23");
   assert(decoded1.asset.key === "index", "Decoded asset is index");
   assert(decoded1.horizon.key === "day", "Decoded horizon is day");
-  assert(decoded1.model.key === "retail_trap_inducement", "Decoded model is retail_trap_inducement");
+  assert(decoded1.model.key === "ict_2022", "Decoded model is ict_2022");
   assert(decoded1.management.key === "milestone_50", "Decoded management is milestone_50");
   assert(decoded1.accountTier === 1, "Decoded accountTier is 1");
 
-  // Example 2: XAUUSD 1D-1H Swing with Trendline Trap (Code 2), Prop-Firm Safe Management (Code 2), FundedNext Tier 02
+  // Example 2: XAUUSD 1D-1H Swing with Turtle Soup, Prop-Firm Safe Management (Code 2), FundedNext Tier 02
   const magic2 = encodeDecimalMagic({
     symbol: "XAUUSD",
     horizon: "1D-1H",
-    modelId: "retail_trap_trendline",
+    modelId: "turtle_soup",
     management: "prop_firm_safe",
     accountTier: 2,
   });
-  assert(magic2 === 23212202, `XAUUSD Swing TrendlineTrap PropFirmSafe Tier 2: expected 23212202, got ${magic2}`);
+  assert(magic2 === 23212202, `XAUUSD Swing TurtleSoup PropFirmSafe Tier 2: expected 23212202, got ${magic2}`);
   const decoded2 = decodeDecimalMagic(magic2);
   assert(decoded2.asset.key === "metal" && decoded2.horizon.key === "swing" && decoded2.management.key === "prop_firm_safe", "Decoded magic2 dimensions match");
 
-  // Example 3: BTCUSD 30M-5M Scalp Shallow PDA Trap (Code 4) Runner Universal Tier 00
+  // Example 3: BTCUSD 30M-5M Scalp Silver Bullet Runner Universal Tier 00
   const magic3 = encodeDecimalMagic({
     symbol: "BTCUSD",
     horizon: "30M-5M",
-    modelId: "retail_trap_shallow_pda",
+    modelId: "silver_bullet",
     management: "runner",
     accountTier: 0,
   });
-  assert(magic3 === 23334100, `BTCUSD Scalp ShallowPdaTrap Runner Universal: expected 23334100, got ${magic3}`);
+  assert(magic3 === 23335100, `BTCUSD Scalp SilverBullet Runner Universal: expected 23335100, got ${magic3}`);
 }
 
 // --- 17.5 Structured MT5 Comment Formatting & Parsing ---
@@ -1471,11 +1472,11 @@ console.log("=======================================================");
   const comment1 = formatCopierComment({
     symbol: "NAS100",
     tf: "15M",
-    modelId: "retail_trap_inducement",
+    modelId: "ict_2022",
     management: "milestone_50",
     accountTier: 1,
   });
-  assert(comment1 === "TS:NAS:15M:RT1:MG1:T01", `Formatted comment: expected 'TS:NAS:15M:RT1:MG1:T01', got '${comment1}'`);
+  assert(comment1 === "TS:NAS:15M:M1:MG1:T01", `Formatted comment: expected 'TS:NAS:15M:M1:MG1:T01', got '${comment1}'`);
   assert(comment1.length <= 31, `MT5 comment length strictly <= 31 chars (got ${comment1.length})`);
 
   const parsed = parseCopierComment(comment1);
@@ -1483,7 +1484,7 @@ console.log("=======================================================");
   assert(parsed.prefix === "TS", "Parsed prefix is TS");
   assert(parsed.symbolTag === "NAS", "Parsed symbolTag is NAS");
   assert(parsed.tf === "15M", "Parsed tf is 15M");
-  assert(parsed.modelTag === "RT1", "Parsed modelTag is RT1");
+  assert(parsed.modelTag === "M1", "Parsed modelTag is M1");
   assert(parsed.managementTag === "MG1", "Parsed managementTag is MG1");
   assert(parsed.tierTag === "T01", "Parsed tierTag is T01");
 }
@@ -1496,7 +1497,7 @@ console.log("=======================================================");
     canonicalSymbol: "NAS100",
     tf: "15M",
     scenario: { id: "day" },
-    entryModel: { id: "retail_trap_inducement" },
+    entryModel: { id: "ict_2022" },
     managementLogic: "milestone_50",
   };
   const routingNas = resolveCopierRouting(nas100Trade, DEFAULT_COPIER_PROFILES);
@@ -1520,7 +1521,7 @@ console.log("=======================================================");
     canonicalSymbol: "XAUUSD",
     tf: "15M",
     scenario: { id: "intraday" },
-    entryModel: { id: "retail_trap_trendline" },
+    entryModel: { id: "turtle_soup" },
     managementLogic: "prop_firm_safe",
   };
   const routingGold = resolveCopierRouting(goldTrade, DEFAULT_COPIER_PROFILES);
@@ -1533,7 +1534,7 @@ console.log("=======================================================");
     canonicalSymbol: "BTCUSD",
     tf: "4H",
     scenario: { id: "swing" },
-    entryModel: { id: "retail_trap_breakout" },
+    entryModel: { id: "breaker_block" },
     managementLogic: "runner",
   };
   const routingBtc = resolveCopierRouting(btcSwingTrade, DEFAULT_COPIER_PROFILES);
@@ -1564,8 +1565,8 @@ console.log("=======================================================");
     symbolSpec: { digits: 2, point: 0.01, trade_tick_value_loss: 1, trade_tick_size: 0.01, volume_min: 0.01, volume_max: 100, volume_step: 0.01 },
     scenario: { id: "day" },
     tf: "15M",
-    entryModel: { id: "retail_trap_inducement" },
-    modelId: "retail_trap_inducement",
+    entryModel: { id: "ict_2022" },
+    modelId: "ict_2022",
     managementLogic: "milestone_50",
   };
 
@@ -1635,7 +1636,7 @@ console.log("=======================================================");
 
   assert(dispatchedOrder !== null, "Order was dispatched to broker");
   assert(dispatchedOrder.magic === 23121101, `Dispatched magic is 23121101 (got ${dispatchedOrder?.magic})`);
-  assert(dispatchedOrder.comment === "TS:NAS:15M:RT1:MG1:T01", `Dispatched comment is TS:NAS:15M:RT1:MG1:T01 (got ${dispatchedOrder?.comment})`);
+  assert(dispatchedOrder.comment === "TS:NAS:15M:M1:MG1:T01", `Dispatched comment is TS:NAS:15M:M1:MG1:T01 (got ${dispatchedOrder?.comment})`);
 }
 
 console.log("\n=======================================================");
@@ -1881,17 +1882,17 @@ console.log("=======================================================");
   assert(resScalp.targetRR === 1.75, `Scalp horizon defaults to 1.75R: got ${resScalp.targetRR}R`);
 
   const resDay = resolveDynamicPropFirmTarget({ entry, sl, dir, scenario: { id: "day" } });
-  assert(resDay.targetRR === 1.5, `Day trade horizon fallback defaults to 1.5R baseline: got ${resDay.targetRR}R`);
+  assert(resDay.targetRR === 2.0, `Day trade horizon defaults to 2.0R: got ${resDay.targetRR}R`);
 
   const resSwing = resolveDynamicPropFirmTarget({ entry, sl, dir, scenario: { id: "swing" } });
   assert(resSwing.targetRR === 3.0, `Swing horizon defaults to 3.0R upper bracket: got ${resSwing.targetRR}R`);
 
-  // Case E: Floor Enforcement & Explicit Target Preservation
+  // Case E: Strict Clamp Limits
   const resUnder = resolveDynamicPropFirmTarget({ entry, sl, dir, targetRR: 1.1 });
   assert(resUnder.targetRR === 1.5, `Clamps lower bound to 1.5R: got ${resUnder.targetRR}R`);
 
   const resOver = resolveDynamicPropFirmTarget({ entry, sl, dir, targetRR: 4.8 });
-  assert(resOver.targetRR === 4.8, `Preserves explicit high-RR target (4.8R): got ${resOver.targetRR}R`);
+  assert(resOver.targetRR === 3.0, `Clamps upper bound to 3.0R: got ${resOver.targetRR}R`);
 }
 
 // =========================================================================
@@ -2179,8 +2180,8 @@ console.log("=======================================================");
   // 21.6 Verification of Loosened Enterprise Constraints
   assert(DEFAULT_AUTONOMOUS_CONFIG.maxConcurrentTrades === 10, `maxConcurrentTrades elevated to 10: got ${DEFAULT_AUTONOMOUS_CONFIG.maxConcurrentTrades}`);
   assert(DEFAULT_AUTONOMOUS_CONFIG.maxDailyLossPct === 10.0, `maxDailyLossPct elevated to 10.0: got ${DEFAULT_AUTONOMOUS_CONFIG.maxDailyLossPct}`);
-  assert(DEFAULT_AUTONOMOUS_CONFIG.minConviction === 55, `minConviction is Retail Trap standard 55: got ${DEFAULT_AUTONOMOUS_CONFIG.minConviction}`);
-  assert(DEFAULT_AUTONOMOUS_CONFIG.minRunwayPct === 12, `minRunwayPct tuned to 12%: got ${DEFAULT_AUTONOMOUS_CONFIG.minRunwayPct}`);
+  assert(DEFAULT_AUTONOMOUS_CONFIG.minConviction === 75, `minConviction is institutional standard 75: got ${DEFAULT_AUTONOMOUS_CONFIG.minConviction}`);
+  assert(DEFAULT_AUTONOMOUS_CONFIG.minRunwayPct === 15, `minRunwayPct loosened to 15%: got ${DEFAULT_AUTONOMOUS_CONFIG.minRunwayPct}`);
   assert(DEFAULT_AUTONOMOUS_CONFIG.minRR === 1.8, `minRR loosened to 1.8R: got ${DEFAULT_AUTONOMOUS_CONFIG.minRR}`);
   assert(DEFAULT_AUTONOMOUS_CONFIG.partitionedCopierRisk === true, `partitionedCopierRisk is active: got ${DEFAULT_AUTONOMOUS_CONFIG.partitionedCopierRisk}`);
   assert(DEFAULT_AUTONOMOUS_CONFIG.maxSpreadToRisk === 0.25, `maxSpreadToRisk loosened to 0.25: got ${DEFAULT_AUTONOMOUS_CONFIG.maxSpreadToRisk}`);
@@ -2488,7 +2489,7 @@ console.log("=======================================================");
   await engine.autonomousOnTicks({
     EURUSD: { bid: 1.0870, ask: 1.0871, time: currentEngineTime },
   });
-  assert(swingTrade.status === "expired", "Legacy swing-tagged staged trade expires at 36h under unified 24h Day Trade lifecycle");
+  assert(swingTrade.status === "staged", "Swing trade (36h / 1.5 days old) is still active and NOT expired");
   assert(dayTrade.status === "expired", "Day trade (36h old) expired across daily session rollover");
 }
 
@@ -2551,20 +2552,20 @@ console.log("=======================================================");
     status: "pending",
     executionMode: "paper",
     lotSize: 0.5,
-    modelId: "retail_trap_inducement",
+    modelId: "ict_2022",
     tf: "M15",
     isLive: false,
     stagedLevel: {
-      evidence: { sweepExtreme: 1.0845, retailBounceExtreme: 1.0885, formationTime: 1700000000 },
+      fvg: { top: 1.0860, bottom: 1.0845, ce: 1.08525 },
     },
   };
   updatedTrades.set("trade_pending_fvg", tradePendingFvg);
 
-  // Origin breached frames (bar closed below sweepExtreme 1.0845 at 1.0840)
+  // Inverted FVG frames (bar closed below 1.0845 at 1.0840)
   const invertedFrames = {
     M15: [
       { time: 1700000000, open: 1.0860, high: 1.0865, low: 1.0848, close: 1.0855, volume: 1000 },
-      { time: 1700000900, open: 1.0855, high: 1.0858, low: 1.0838, close: 1.0840, volume: 1000 }, // Origin Breached!
+      { time: 1700000900, open: 1.0855, high: 1.0858, low: 1.0838, close: 1.0840, volume: 1000 }, // FVG Inverted!
     ],
   };
 
@@ -2588,8 +2589,8 @@ console.log("=======================================================");
     EURUSD: { bid: 1.0849, ask: 1.0850, time: Date.now() },
   });
 
-  assert(tradePendingFvg.status === "invalidated", "Pending trade is invalidated on entry tap when trap origin is breached");
-  assert(tradePendingFvg.closeReason?.includes("trap thesis invalidated"), "Invalidation reason correctly identifies RETAIL_TRAP_ORIGIN_BREACHED");
+  assert(tradePendingFvg.status === "invalidated", "Pending trade is invalidated on entry tap when FVG is inverted");
+  assert(tradePendingFvg.closeReason?.includes("virgin FVG floor"), "Invalidation reason correctly identifies FVG inverted failure");
 
   // Test 2: Valid trade with clean frames executes fill smoothly
   const cleanTrade = {
@@ -2604,11 +2605,11 @@ console.log("=======================================================");
     status: "pending",
     executionMode: "paper",
     lotSize: 0.1,
-    modelId: "retail_trap_inducement",
+    modelId: "ict_2022",
     tf: "M15",
     isLive: false,
     stagedLevel: {
-      evidence: { sweepExtreme: 17980, retailBounceExtreme: 18090, formationTime: 1700000000 },
+      fvg: { top: 18050, bottom: 17980, ce: 18015 },
     },
   };
   updatedTrades.set("trade_clean_1", cleanTrade);
@@ -2616,7 +2617,7 @@ console.log("=======================================================");
   const cleanFrames = {
     M15: [
       { time: 1700000000, open: 18050, high: 18060, low: 18010, close: 18020, volume: 1000 },
-      { time: 1700000900, open: 18020, high: 18025, low: 17995, close: 18005, volume: 1000 }, // Holds above 17980 origin!
+      { time: 1700000900, open: 18020, high: 18025, low: 17995, close: 18005, volume: 1000 }, // Holds above 17980 floor!
     ],
   };
 
@@ -2656,10 +2657,10 @@ console.log("=======================================================");
     tpPrice: 1.0910,
     status: "staged",
     executionMode: "paper",
-    modelId: "retail_trap_inducement",
+    modelId: "ict_2022",
     tf: "M15",
     stagedLevel: {
-      evidence: { sweepExtreme: 1.0845, retailBounceExtreme: 1.0885, formationTime: 1700000000 },
+      fvg: { top: 1.0860, bottom: 1.0845, ce: 1.08525 },
     },
   };
   updatedTrades.set(String(stagedTradeToApprove._id), stagedTradeToApprove);
@@ -2667,7 +2668,7 @@ console.log("=======================================================");
   const engineApprove = createAutonomousEngine({
     autonomousCols: async () => mockDb,
     getConfig: async () => ({ ...DEFAULT_AUTONOMOUS_CONFIG, enabled: true, liveTrading: false, executionMode: "paper" }),
-    getFrames: async () => invertedFrames, // Origin Breached!
+    getFrames: async () => invertedFrames, // Inverted FVG!
     getMainWatchlistSymbols: async () => ["EURUSD", "NAS100", "NAS100_CLEAN", "EURUSD_VETO"],
     isTradingPermittedNow: () => ({ permitted: true }),
     revalidateTradeIdea: async () => ({ permitted: true }),
@@ -2682,7 +2683,7 @@ console.log("=======================================================");
 
   const approveRes = await engineApprove.approveStagedTrade(stagedTradeToApprove._id);
   assert(approveRes.ok === false, "approveStagedTrade rejects approval when APVE vetoes setup");
-  assert(approveRes.error?.includes("trap thesis invalidated"), "approveStagedTrade error reports APVE reason");
+  assert(approveRes.error?.includes("virgin FVG floor"), "approveStagedTrade error reports APVE reason");
   assert(stagedTradeToApprove.status === "invalidated", "Staged trade transitioned to invalidated upon failed approval");
 }
 
@@ -2829,8 +2830,8 @@ console.log("TEST SUITE 26: Scalping Horizon Toggle & Execution Blocking Engine"
 console.log("=======================================================");
 
 {
-  // 1. Verify default autonomous config & isScalpEnabled have Scalp disabled
-  assert(isScalpEnabled() === false, "DEFAULT: isScalpEnabled() is false (Scalp excluded)");
+  // 1. Verify default autonomous config has Scalp unticked/disabled
+  assert(DEFAULT_AUTONOMOUS_CONFIG.enableScalpHorizon === false, "DEFAULT: enableScalpHorizon is false (unticked by default)");
   assert(DEFAULT_AUTONOMOUS_CONFIG.enabledHorizons?.scalp === false, "DEFAULT: enabledHorizons.scalp is false");
   assert(DEFAULT_AUTONOMOUS_CONFIG.enabledHorizons?.day === true, "DEFAULT: enabledHorizons.day is true (active)");
   assert(DEFAULT_AUTONOMOUS_CONFIG.enabledHorizons?.swing === true, "DEFAULT: enabledHorizons.swing is true (active)");
@@ -2865,51 +2866,44 @@ console.log("=======================================================");
   };
 
   const resAdaptiveDisabled = resolveScenarioForPair(scalpConditions);
-  assert(resAdaptiveDisabled.scenario.id === "day", `Adaptive mode resolves strict DAY: got ${resAdaptiveDisabled.scenario.id}`);
-  assert(resAdaptiveDisabled.mode === "day", "Adaptive mode falls back to day instead of scalp");
+  assert(resAdaptiveDisabled.scenario.id === "day", `Adaptive mode with scalp disabled falls back to DAY: got ${resAdaptiveDisabled.scenario.id}`);
+  assert(resAdaptiveDisabled.mode === "adaptive_day", "Adaptive mode falls back to adaptive_day instead of scalp");
 
   const resAdaptiveEnabled = resolveScenarioForPair({
     ...scalpConditions,
     config: {
       ...scalpConditions.config,
-      enableScalpHorizon: true,
+      enableScalpHorizon: true, // TICKED / ENABLED
       enabledHorizons: { day: true, swing: true, scalp: true },
     },
   });
-  assert(resAdaptiveEnabled.scenario.id === "day", `Scalp-excluded mode always enforces DAY: got ${resAdaptiveEnabled.scenario.id}`);
-  assert(resAdaptiveEnabled.mode === "day", "Mode remains strict day when legacy horizon flags are toggled");
+  assert(resAdaptiveEnabled.scenario.id === "scalp", `Adaptive mode with scalp enabled selects SCALP: got ${resAdaptiveEnabled.scenario.id}`);
+  assert(resAdaptiveEnabled.mode === "adaptive_scalp", "Adaptive mode correctly selects adaptive_scalp when toggled on");
 
-  // 4. Forced Scalp / Swing Mode permanently blocked under Day-only Retail Trap rule
+  // 4. Forced Scalp Mode disabled vs enabled
   const resForcedDisabled = resolveScenarioForPair({
     ...scalpConditions,
     config: { horizonMode: "scalp", enableScalpHorizon: false, enabledHorizons: { scalp: false } },
   });
-  assert(resForcedDisabled.scenario.id === "day", "Forced scalp resolves to DAY compatibility scenario");
+  assert(resForcedDisabled.disabled === true, "Forced scalp mode is marked disabled when unticked in settings");
+  assert(resForcedDisabled.rationale.includes("disabled in settings"), "Rationale explicitly states scalping horizon is disabled");
 
-  // 5. Execution Veto Gatekeeper Blocking for Scalp & Swing vs Day Allowed
-  const trapEvidence = {
-    formationTime: Date.parse("2026-10-06T14:00:00Z") / 1000,
-    retailZone: { type: "EQL", price: 1.0848 },
-    retailConfirmation: { type: "BOUNCE", time: Date.parse("2026-10-06T13:30:00Z") / 1000 },
-    retailStopsPrice: 1.0890,
-    sweepExtreme: 1.0835,
-    displacement: { valid: true, atr10: 0.0010 },
-  };
+  const resForcedEnabled = resolveScenarioForPair({
+    ...scalpConditions,
+    config: { horizonMode: "scalp", enableScalpHorizon: true, enabledHorizons: { scalp: true } },
+  });
+  assert(!resForcedEnabled.disabled, "Forced scalp mode is not disabled when toggled on in settings");
+
+  // 5. Execution Veto Gatekeeper Blocking
   const candidateScalp = {
-    modelId: "retail_trap_inducement",
+    modelId: "ict_2022",
     tf: "M5",
     scenario: { id: "scalp" },
     horizon: "scalp",
     entry: 1.0850,
     sl: 1.0820,
     tp: 1.0950,
-    evidence: trapEvidence,
-  };
-  const candidateDay = {
-    ...candidateScalp,
-    tf: "M15",
-    scenario: { id: "day" },
-    horizon: "day",
+    evidence: { formationTime: Date.now() - 60000 },
   };
 
   const vetoWhenDisabled = evaluateExecutionVetoes({
@@ -2919,7 +2913,7 @@ console.log("=======================================================");
     sl: 1.0820,
     brain: { macroDir: 1, allowedToLong: true, targetDOL: { price: 1.0950, targetSide: "BSL" } },
     config: {
-      now: Date.parse("2026-10-06T14:30:00Z"),
+      now: Date.now(),
       enableScalpHorizon: false,
       enabledHorizons: { scalp: false },
       candidate: candidateScalp,
@@ -2927,23 +2921,25 @@ console.log("=======================================================");
     },
     candidate: candidateScalp,
   });
-  assert(vetoWhenDisabled.permitted === false, "Scalp candidate is blocked");
+  assert(vetoWhenDisabled.permitted === false, "Scalp candidate is blocked when scalp horizon is disabled");
   assert(vetoWhenDisabled.vetoes.some(v => v.code === "HORIZON_DISABLED"), "Veto records HORIZON_DISABLED code");
 
-  const vetoDayAllowed = evaluateExecutionVetoes({
+  const vetoWhenEnabled = evaluateExecutionVetoes({
     symbol: "EURUSD",
     dir: 1,
     entry: 1.0850,
     sl: 1.0820,
     brain: { macroDir: 1, allowedToLong: true, targetDOL: { price: 1.0950, targetSide: "BSL" } },
     config: {
-      now: Date.parse("2026-10-06T14:30:00Z"),
-      candidate: candidateDay,
-      scenario: { id: "day" },
+      now: Date.now(),
+      enableScalpHorizon: true,
+      enabledHorizons: { scalp: true },
+      candidate: candidateScalp,
+      scenario: { id: "scalp" },
     },
-    candidate: candidateDay,
+    candidate: candidateScalp,
   });
-  assert(!vetoDayAllowed.vetoes.some(v => v.code === "HORIZON_DISABLED"), "HORIZON_DISABLED veto is NOT present for strict DAY Retail Trap candidate");
+  assert(!vetoWhenEnabled.vetoes.some(v => v.code === "HORIZON_DISABLED"), "HORIZON_DISABLED veto is NOT present when scalp horizon is enabled");
 }
 
 // =======================================================
@@ -2975,32 +2971,23 @@ console.log("=======================================================");
   // Setup: Entry 82500, SL 82000 (risk = 500)
   // Default Target: 84000 (reward = 1500, RR = 3.0R)
   // Prop Target: 83410 (reward = 910, RR = 1.82R)
-  const btcTrapEvidence = {
-    formationTime: 1699990000,
-    retailZone: { type: "EQL", price: 82450 },
-    retailConfirmation: { type: "BOUNCE", time: 1699985000 },
-    retailStopsPrice: 83000,
-    sweepExtreme: 82050,
-    displacement: { valid: true, atr10: 250 },
-  };
   const defaultCandidate = {
-    modelId: "retail_trap_inducement",
+    modelId: "ict_2022",
     tf: "M15",
     targets: [
-      { id: "tp1", price: 83000, fraction: 0.55 },
-      { id: "tp2", price: 83500, fraction: 0.25 },
-      { id: "runner", price: 84000, fraction: 0.20 },
+      { id: "tp1", price: 83000, fraction: 0.5 },
+      { id: "tp2", price: 83500, fraction: 0.3 },
+      { id: "runner", price: 84000, fraction: 0.2 },
     ],
     managementLogic: "milestone_50",
     legId: "default",
     tp: 84000,
     targetRR: 3.0,
     confluenceScore: 75,
-    evidence: btcTrapEvidence,
   };
 
   const propCandidate = {
-    modelId: "retail_trap_inducement",
+    modelId: "ict_2022",
     tf: "M15",
     targets: [{ id: "tp1", price: 83410, fraction: 1.0 }],
     managementLogic: "prop_firm_safe",
@@ -3008,7 +2995,6 @@ console.log("=======================================================");
     tp: 83410,
     targetRR: 1.82,
     confluenceScore: 75,
-    evidence: btcTrapEvidence,
   };
 
   // Case 1: Global config minRR = 2.2
@@ -3058,7 +3044,7 @@ console.log("=======================================================");
     sl: 82000,
     brain,
     frames,
-    config: { ...globalCfg, propFirmMinRR: undefined, candidate: nonPropLowRR, managementLogic: "milestone_50", legId: "default" },
+    config: { ...globalCfg, candidate: nonPropLowRR, managementLogic: "milestone_50", legId: "default" },
     candidate: nonPropLowRR,
   });
   assert(nonPropEval.vetoes.some(v => v.code === "MIN_RR"), "Non-prop candidate with 1.82R IS vetoed by MIN_RR when minRR = 2.2");

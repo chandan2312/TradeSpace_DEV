@@ -28,7 +28,6 @@ import {
 } from "./TradeTelemetry";
 import ModelBadge from "./ModelBadge";
 import SessionLedDot from "./SessionLedDot";
-import { isPortfolioTradeRecord } from "./modelMeta.js";
 
 // Helper: Standardized Prop-Firm Safe model for all autonomous trades
 const isPropTrade = () => true;
@@ -54,7 +53,6 @@ export default function ActivePositions({
   onCloseTrade,
   ticks = {},
   pendingAction,
-  strategyProfile = "recommended_3asset",
 }) {
   const displayedTrades = activeTrades;
 
@@ -102,33 +100,29 @@ export default function ActivePositions({
           </span>
         </div>
 
-        {/* Strategy Indicator: 10-Model Portfolio Fleet OR TradeProp */}
+        {/* Strategy Indicator: Standardized TradeProp (Safe) */}
         <div
           style={{
             display: "inline-flex",
             alignItems: "center",
             gap: 6,
-            background: strategyProfile === "recommended_3asset" ? "rgba(56, 189, 248, 0.12)" : "rgba(168, 85, 247, 0.12)",
-            border: `1px solid ${strategyProfile === "recommended_3asset" ? "rgba(56, 189, 248, 0.35)" : "rgba(168, 85, 247, 0.3)"}`,
+            background: "rgba(168, 85, 247, 0.12)",
+            border: "1px solid rgba(168, 85, 247, 0.3)",
             borderRadius: 8,
             padding: "4px 10px",
             fontSize: 11,
             fontWeight: 700,
-            color: strategyProfile === "recommended_3asset" ? "var(--accent)" : "var(--purple, #c084fc)",
+            color: "var(--purple, #c084fc)",
           }}
         >
-          <Shield size={13} style={{ color: strategyProfile === "recommended_3asset" ? "var(--accent)" : "var(--purple, #c084fc)" }} />
-          <span>
-            {strategyProfile === "recommended_3asset"
-              ? "Portfolio Fleet · 40/30/30 Ladder or Pure 2.2R Bracket"
-              : "TradeProp Mode (Safe 1.0R–3.0R)"}
-          </span>
+          <Shield size={13} style={{ color: "var(--purple, #c084fc)" }} />
+          <span>TradeProp Mode (Safe 1.5R–3.0R)</span>
           <span
             style={{
               fontSize: 9.5,
               padding: "1px 6px",
               borderRadius: 4,
-              background: strategyProfile === "recommended_3asset" ? "rgba(56, 189, 248, 0.25)" : "rgba(168, 85, 247, 0.25)",
+              background: "rgba(168, 85, 247, 0.25)",
               color: "#fff",
               fontFamily: "monospace",
             }}
@@ -150,9 +144,7 @@ export default function ActivePositions({
             borderRadius: 8,
           }}
         >
-          {strategyProfile === "recommended_3asset"
-            ? "No open positions currently running. Qualified XAUUSD / BTCUSD / NAS100 setups execute at market."
-            : "No open positions currently running. Qualified setups enter on broker fill."}
+          No open positions currently running. Qualified SMC limits enter on broker fill.
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -738,7 +730,7 @@ function StandaloneDefaultTradeCard({
 }
 
 // ============================================================================
-// STANDALONE TRADEPROP CARD (Dynamic Structural Target Pipeline)
+// STANDALONE TRADEPROP CARD (Prop-Firm Safe 1.5R–3.0R Bracket)
 // ============================================================================
 function StandalonePropTradeCard({
   trade,
@@ -796,22 +788,11 @@ function StandalonePropTradeCard({
   }
   maxExcursion = Math.max(currentProgress, maxExcursion);
 
-  const isPortfolio = isPortfolioTradeRecord(trade);
-  const isPortfolioLadder = isPortfolio && Array.isArray(trade.targets) && trade.targets.length >= 2;
-  const isPureBracket = Boolean(trade.pureBracket || trade.levelDetails?.pureBracket || trade.stagedLevel?.pureBracket);
-  const tradeBeR = Number(trade.levelDetails?.beTriggerR ?? trade.stagedLevel?.beTriggerR ?? 0.70);
-  const closeAtEet = Number(trade.levelDetails?.closeAtEetMinutes || 0);
-  const eodLabel = closeAtEet > 0
-    ? `Intraday ${String(Math.floor(closeAtEet / 60)).padStart(2, "0")}:${String(closeAtEet % 60).padStart(2, "0")} EET`
-    : "Multi-Day Hold";
-  const isTp1Hit = Boolean(trade.tp1Done || trade.halfTargetBooked || trade.isBreakeven || peakR >= 1.5);
-  const isTp2Hit = Boolean(trade.tp2Done || peakR >= 2.5);
   const is1RReached = trade.isHalfRisk || trade.isBreakeven || peakR >= 1.0;
-  const is1_5RReached = trade.isBreakeven || (trade.targetRR >= 3.0 ? peakR >= 2.0 : peakR >= 1.5);
+  const is1_5RReached = trade.isBreakeven || peakR >= 1.5;
 
   // Horizon tag
   const isSwing =
-    isPortfolio && closeAtEet === 0 ||
     trade.scenario?.id === "swing" ||
     trade.scenario?.horizon === "1D-1H" ||
     trade.horizonCode === 1;
@@ -819,7 +800,7 @@ function StandalonePropTradeCard({
     trade.scenario?.id === "day" ||
     trade.scenario?.horizon === "4H-15M" ||
     trade.horizonCode === 2;
-  const horizonLabel = isPortfolio ? eodLabel : "4H-15M Day";
+  const horizonLabel = "4H-15M Day";
 
   return (
     <article
@@ -873,18 +854,15 @@ function StandalonePropTradeCard({
               fontWeight: 800,
               padding: "2px 8px",
               borderRadius: 4,
-              background: isPortfolio ? "rgba(56, 189, 248, 0.16)" : "rgba(168, 85, 247, 0.18)",
-              color: isPortfolio ? "var(--accent)" : "var(--purple, #c084fc)",
-              border: `1px solid ${isPortfolio ? "rgba(56, 189, 248, 0.45)" : "rgba(168, 85, 247, 0.45)"}`,
+              background: "rgba(168, 85, 247, 0.18)",
+              color: "var(--purple, #c084fc)",
+              border: "1px solid rgba(168, 85, 247, 0.45)",
               display: "inline-flex",
               alignItems: "center",
               gap: 4,
             }}
           >
-            <Shield size={11} />
-            {isPortfolio
-              ? `PORTFOLIO FLEET · 40/30/30 @ 1.5R / 2.5R / ${Number(targetRR || 4.0).toFixed(1)}R`
-              : "TRADEPROP · PROP-FIRM SAFE (1.0R–3.0R)"}
+            <Shield size={11} /> TRADEPROP · PROP-FIRM SAFE (1.5R–3.0R)
           </span>
 
           <span
@@ -1021,25 +999,17 @@ function StandalonePropTradeCard({
               cursor: isClosing ? "wait" : "pointer",
               opacity: isClosing ? 0.5 : 1,
             }}
-            title={trade.status === "pending" ? "Cancel resting order on broker" : "Close this position on broker"}
+            title={trade.status === "pending" ? "Cancel resting limit order on broker" : "Close this TradeProp position on broker"}
           >
             <X size={13} />
-            {isClosing ? (trade.status === "pending" ? "Cancelling..." : "Closing...") : (trade.status === "pending" ? "Cancel Order" : isPortfolio ? "Close Position" : "Close TradeProp")}
+            {isClosing ? (trade.status === "pending" ? "Cancelling..." : "Closing...") : (trade.status === "pending" ? "Cancel Limit Order" : "Close TradeProp")}
           </button>
         </div>
       </div>
 
       {/* 2. Strategy Logic Descriptor */}
       <div style={{ fontSize: 11, color: "var(--muted)", lineHeight: 1.4 }}>
-        {isPortfolio ? (
-          <>
-            <strong>Portfolio Execution Model:</strong> 40% TP1 @ 1.5R (+SL to BE) · 30% TP2 @ 2.5R · 30% Runner @ {targetRR}R ({closeAtEet > 0 ? "22:45 EET Intraday Flatten" : "Multi-Day Hold"})
-          </>
-        ) : (
-          <>
-            <strong>Execution Model:</strong> 0.7R halves risk (SL to -0.5R) · 1.0R moves SL to Breakeven · Target {targetRR}R (1.0R–3.0R safe bracket full exit)
-          </>
-        )}
+        <strong>Execution Model:</strong> 1.0R halves risk (SL to -0.5R) · 1.5R moves SL to Breakeven · Target {targetRR}R (1.5R–3.0R safe bracket full exit)
       </div>
 
       {/* 3. Landmark Callout */}
@@ -1112,7 +1082,7 @@ function StandalonePropTradeCard({
         />
       </div>
 
-      {/* 5. 3-Stage Milestone Stepper + Target Ladder */}
+      {/* 5. 3-Stage Milestone Stepper */}
       <div
         style={{
           display: "grid",
@@ -1129,33 +1099,25 @@ function StandalonePropTradeCard({
           style={{
             padding: "4px 2px",
             borderRadius: 4,
-            background: (isPortfolioLadder ? isTp1Hit : isPortfolio ? isPureBracket : is1RReached) ? "rgba(34, 197, 94, 0.15)" : "rgba(255, 255, 255, 0.03)",
-            color: (isPortfolioLadder ? isTp1Hit : isPortfolio ? isPureBracket : is1RReached) ? "var(--green)" : "var(--muted)",
-            fontWeight: (isPortfolioLadder ? isTp1Hit : isPortfolio ? isPureBracket : is1RReached) ? 700 : 500,
-            border: (isPortfolioLadder ? isTp1Hit : isPortfolio ? isPureBracket : is1RReached) ? "1px solid rgba(34, 197, 94, 0.3)" : "1px solid transparent",
+            background: is1RReached ? "rgba(34, 197, 94, 0.15)" : "rgba(255, 255, 255, 0.03)",
+            color: is1RReached ? "var(--green)" : "var(--muted)",
+            fontWeight: is1RReached ? 700 : 500,
+            border: is1RReached ? "1px solid rgba(34, 197, 94, 0.3)" : "1px solid transparent",
           }}
         >
-          {isPortfolioLadder
-            ? (isTp1Hit ? "✓ TP1 40% @ 1.5R (+BE)" : "TP1 40% @ 1.5R (+BE)")
-            : isPortfolio
-            ? (isPureBracket ? "Pure 1:1 Bracket" : `M5 Prop Intraday`)
-            : (is1RReached ? "✓ 1.0R (Risk -50%)" : "1.0R (Halve SL)")}
+          {is1RReached ? "✓ 1.0R (Risk -50%)" : "1.0R (Halve SL)"}
         </div>
         <div
           style={{
             padding: "4px 2px",
             borderRadius: 4,
-            background: (isPortfolioLadder ? isTp2Hit : isPortfolio ? (trade.isBreakeven || (!isPureBracket && peakR >= tradeBeR)) : is1_5RReached) ? "rgba(34, 197, 94, 0.15)" : "rgba(255, 255, 255, 0.03)",
-            color: (isPortfolioLadder ? isTp2Hit : isPortfolio ? (trade.isBreakeven || (!isPureBracket && peakR >= tradeBeR)) : is1_5RReached) ? "var(--green)" : "var(--muted)",
-            fontWeight: (isPortfolioLadder ? isTp2Hit : isPortfolio ? (trade.isBreakeven || (!isPureBracket && peakR >= tradeBeR)) : is1_5RReached) ? 700 : 500,
-            border: (isPortfolioLadder ? isTp2Hit : isPortfolio ? (trade.isBreakeven || (!isPureBracket && peakR >= tradeBeR)) : is1_5RReached) ? "1px solid rgba(34, 197, 94, 0.3)" : "1px solid transparent",
+            background: is1_5RReached ? "rgba(34, 197, 94, 0.15)" : "rgba(255, 255, 255, 0.03)",
+            color: is1_5RReached ? "var(--green)" : "var(--muted)",
+            fontWeight: is1_5RReached ? 700 : 500,
+            border: is1_5RReached ? "1px solid rgba(34, 197, 94, 0.3)" : "1px solid transparent",
           }}
         >
-          {isPortfolioLadder
-            ? (isTp2Hit ? "✓ TP2 30% @ 2.5R" : "TP2 30% @ 2.5R")
-            : isPortfolio
-            ? (isPureBracket ? "No BE Trail" : (trade.isBreakeven ? `✓ BE @ ${tradeBeR.toFixed(2)}R` : `BE @ ${tradeBeR.toFixed(2)}R`))
-            : (is1_5RReached ? "✓ Breakeven" : "SL to BE")}
+          {is1_5RReached ? "✓ 1.5R (SL to BE)" : "1.5R (Move BE)"}
         </div>
         <div
           style={{
@@ -1167,23 +1129,11 @@ function StandalonePropTradeCard({
             border: currentProgress >= 100 ? "1px solid rgba(34, 197, 94, 0.4)" : "1px solid transparent",
           }}
         >
-          {currentProgress >= 100 ? "✓ Full Target Hit" : isPortfolioLadder ? `Runner 30% @ ${targetRR}R` : isPortfolio ? `Full TP @ ${targetRR}R` : `${targetRR}R Safe TP`}
+          {currentProgress >= 100 ? "✓ Full TP Hit" : `${targetRR}R Safe TP`}
         </div>
       </div>
 
-      {isPortfolio && Array.isArray(trade.targets) && trade.targets.length > 0 && (
-        <div style={{ background: "var(--panel-2)", padding: "8px 10px", borderRadius: 6, border: "1px solid var(--border)" }}>
-          <TargetLadder
-            targets={trade.targets}
-            legacyTarget={target}
-            partialExits={trade.partialExits}
-            tp1Done={isTp1Hit}
-            tp2Done={isTp2Hit}
-          />
-        </div>
-      )}
-
-      {/* 6. Accessible Progress Bar to Runner TP */}
+      {/* 6. Three-Layered Progress Bar to TP */}
       <div>
         <div
           style={{
@@ -1194,18 +1144,68 @@ function StandalonePropTradeCard({
             marginBottom: 4,
           }}
         >
-          <span>{isPortfolio ? `Distance to ${targetRR}R Runner` : "Distance to Safe TP"}</span>
+          <span>Distance to Safe TP</span>
           <span style={{ fontFamily: "monospace" }}>
             Live: {Math.round(currentProgress)}% · Peak: {Math.round(maxExcursion)}% (Current {formatR(currentR)})
           </span>
         </div>
-        <div style={{ position: "relative" }}>
-          <progress
-            className="ts-progress"
-            max={100}
-            value={Math.min(100, Math.max(0, Math.round(currentProgress)))}
-            aria-label={`${trade.symbol} progress to target`}
-            style={{ "--progress-bar-fill": isPortfolio ? "var(--accent)" : "var(--purple, #c084fc)" }}
+        <div
+          style={{
+            width: "100%",
+            height: 7,
+            borderRadius: 4,
+            background: "rgba(255, 255, 255, 0.08)",
+            position: "relative",
+            overflow: "visible",
+          }}
+        >
+          {maxExcursion > 0 && (
+            <div
+              title={`Peak Reached: ${Math.round(maxExcursion)}%`}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: `${Math.min(100, Math.max(0, maxExcursion))}%`,
+                height: "100%",
+                background: "rgba(168, 85, 247, 0.28)",
+                borderRadius: 4,
+                transition: "width 0.3s ease",
+                zIndex: 1,
+              }}
+            />
+          )}
+
+          {maxExcursion > 0 && (
+            <div
+              title={`Highest Reach Point: ${Math.round(maxExcursion)}%`}
+              style={{
+                position: "absolute",
+                left: `calc(${Math.min(100, Math.max(0, maxExcursion))}% - 1px)`,
+                top: -2,
+                width: 2,
+                height: 11,
+                background: "#c084fc",
+                borderRadius: 1,
+                zIndex: 2,
+                boxShadow: "0 0 5px rgba(192, 132, 252, 0.9)",
+              }}
+            />
+          )}
+
+          <div
+            title={`Current Progress: ${Math.round(currentProgress)}%`}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: `${Math.min(100, Math.max(0, currentProgress))}%`,
+              height: "100%",
+              background: "var(--purple, #c084fc)",
+              borderRadius: 4,
+              transition: "width 0.3s ease",
+              zIndex: 3,
+            }}
           />
         </div>
       </div>

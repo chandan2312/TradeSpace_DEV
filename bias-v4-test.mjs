@@ -39,15 +39,8 @@ const day0 = 20000 * DAY; // arbitrary aligned day
 // M15 yesterday (day0): a clean UPTREND 96→102 so structure dir = +1 and the
 // day's top forms the PDH. 60×900s = 15h, stays inside day0 so the day-split
 // in liquidityMap puts these bars in "prev day".
-// Includes a swing high + pullback before breaking higher so structure tracks a real +1 BOS.
 const yClo = [];
-for (let i = 0; i < 60; i++) {
-  let base;
-  if (i <= 18) base = 95.0 + (i / 18) * 3.8;        // rally to 98.8 peak
-  else if (i <= 28) base = 98.8 - ((i - 18) / 10) * 1.4; // pullback to 97.4 HL
-  else base = 97.4 + ((i - 28) / 31) * 4.6;         // expansion above 98.8 -> 102.0 HH
-  yClo.push(base + wig(i, 0.3));
-}
+for (let i = 0; i < 60; i++) yClo.push(96 + (i / 59) * 6 + wig(i, 0.3));
 const m5 = mkBars(day0 + 2 * 3600, 900, yClo, 1);
 const pdh = Math.max(...m5.map((b) => b.high));
 

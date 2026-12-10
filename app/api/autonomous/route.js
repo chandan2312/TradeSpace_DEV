@@ -19,18 +19,13 @@ import {
   closeActiveTrade,
   modifyTradeTarget,
   pollBroker,
+  startAutonomousLoop,
+  stopAutonomousLoop,
 } from "../../../lib/autonomous/engine.js";
 import { getCurrentTimeSlot, getAllTimeSlots, SYMBOL_SESSION_PROFILES, isTradingPermittedNow, getSymbolSessionProfile } from "../../../lib/autonomous/timeslots.js";
 import { ENTRY_MODEL_DEFINITIONS } from "../../../lib/autonomous/models.js";
-import {
-  PORTFOLIO_MODEL_DEFINITIONS,
-  RECOMMENDED_PORTFOLIO_UNIVERSE,
-  isPortfolioModelEnabled,
-  isPortfolioModelId,
-} from "../../../lib/autonomous/portfolioModels.js";
-import { getEetDayOfWeek, isDeadZone } from "../../../lib/time.js";
 import { getMT5Account } from "../../../lib/autonomous/mt5.js";
-import { isTradeSpaceTrade, JOURNAL_START_BROKER_SEC } from "../../../lib/journal/store.js";
+import { syncMT5HistoryToJournalThrottled, isTradeSpaceTrade, JOURNAL_START_BROKER_SEC } from "../../../lib/journal/store.js";
 import { getMainWatchlistSymbols, canonOf } from "../../../lib/autonomous/watchlist.js";
 import { allWatchlists } from "../../../lib/mongo.js";
 
@@ -40,22 +35,13 @@ const CLOSED_TRADES_PROJECTION = {
   brainSnapshot: 0,
   brain: 0,
   copierRouting: 0,
-  levelDetails: 0,
-  evidence: 0,
-  topContenders: 0,
-  slAudit: 0,
-  "entryModel.evidence": 0,
-  "entryModel.levelDetails": 0,
-  "entryModel.topContenders": 0,
 };
 
 let lastBackgroundScanTriggerAt = 0;
 let cachedResponsePayload = null;
 let cachedResponseAt = 0;
 let inFlightGetPromise = null;
-let cachedBrokerAccount = null;
-let cachedBrokerAccountAt = 0;
-const CACHE_TTL_MS = 4000; // 4s response cache deduplicates rapid client hits
+const CACHE_TTL_MS = 2500; // 2.5s response cache deduplicates rapid client hits
 
 export function invalidateAutonomousRouteCache() {
   cachedResponsePayload = null;
@@ -95,32 +81,26 @@ export async function GET() {
       const config = await getConfig();
       const isEnabled = Boolean(config?.enabled);
 
-      const { tradesCol, logsCol, controlCol } = await autonomousCols();
-
-      // Broker account fetch: use fast 30s in-memory cache to maintain instant response times
-      let brokerAccountPromise = Promise.resolve(null);
       if (isEnabled) {
-        const fetchNow = Date.now();
-        if (cachedBrokerAccount && (fetchNow - cachedBrokerAccountAt < 30_000)) {
-          brokerAccountPromise = Promise.resolve({ ok: true, account: cachedBrokerAccount });
-        } else {
-          brokerAccountPromise = Promise.race([
-            getMT5Account().then((res) => {
-              if (res?.ok && res.account) {
-                cachedBrokerAccount = res.account;
-                cachedBrokerAccountAt = Date.now();
-              }
-              return res;
-            }).catch(() => null),
-            new Promise((resolve) => setTimeout(() => resolve(cachedBrokerAccount ? { ok: true, account: cachedBrokerAccount } : null), 800)),
-          ]);
-        }
+        startAutonomousLoop();
+        // Non-blocking background sync of MT5 history so page loads instantly
+        syncMT5HistoryToJournalThrottled().catch(() => {});
+      } else {
+        stopAutonomousLoop();
       }
 
-      // Fetch independent data sources concurrently (pure read operation, 0 heavy calculation load)
+      const { tradesCol, logsCol, controlCol } = await autonomousCols();
+
+      // Fetch independent data sources concurrently (with 1500ms safety timeout on remote broker bridge)
+      // If autonomous is disabled, bypass remote broker account fetch to maintain zero MT5 load
       const [metrics, brokerAccountRes, rawOpenTrades, recentClosed, logs, persistedScan, mainWatchlistSymbols, userWatchlists] = await Promise.all([
         getMetrics(),
-        brokerAccountPromise,
+        isEnabled
+          ? Promise.race([
+              getMT5Account().catch(() => null),
+              new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+            ])
+          : Promise.resolve(null),
         tradesCol.find({
           status: { $in: OPEN_STATES },
           brokerComment: { $not: { $regex: /^MQ:/i } },
@@ -149,8 +129,8 @@ export async function GET() {
         !g._tsAutonomousLeaderboard && controlCol
           ? controlCol.findOne({ _id: "latest_autonomous_scan" }, { projection: { "leaderboard.rankedPairs.snapshot": 0, "leaderboard.rankedPairs.ranges": 0 } }).catch(() => null)
           : Promise.resolve(null),
-        getMainWatchlistSymbols(false).catch(() => []),
-        allWatchlists(false).catch(() => []),
+        getMainWatchlistSymbols(true).catch(() => []),
+        allWatchlists(true).catch(() => []),
       ]);
 
       const allWatchlistSymbols = Array.from(new Set([
@@ -170,57 +150,21 @@ export async function GET() {
         }
       }
 
-      // Strip heavy analytical/telemetry sub-objects to keep payload ultra-compact and lightning-fast
+      // Strip duplicate brain and stagedLevel to cut per-trade network payload in half
       const sanitizeTrade = (t) => {
         if (!t) return t;
-        const {
-          brainSnapshot,
-          brain,
-          stagedLevel,
-          copierRouting,
-          levelDetails,
-          evidence,
-          topContenders,
-          slAudit,
-          ...rest
-        } = t;
-        if (rest.entryModel) {
-          rest.entryModel = {
-            id: rest.entryModel.id,
-            name: rest.entryModel.name,
-            type: rest.entryModel.type,
-          };
-        }
-        if (
-          levelDetails &&
-          (levelDetails.closeAtEetMinutes !== undefined ||
-            levelDetails.allowWeekendHold !== undefined ||
-            levelDetails.respectCustomTargets !== undefined ||
-            levelDetails.beTriggerR !== undefined ||
-            levelDetails.pureBracket !== undefined)
-        ) {
-          rest.levelDetails = {
-            closeAtEetMinutes: levelDetails.closeAtEetMinutes,
-            allowWeekendHold: levelDetails.allowWeekendHold,
-            respectCustomTargets: levelDetails.respectCustomTargets,
-            ...(levelDetails.beTriggerR !== undefined ? { beTriggerR: levelDetails.beTriggerR } : {}),
-            ...(levelDetails.pureBracket !== undefined ? { pureBracket: levelDetails.pureBracket } : {}),
-          };
-        }
+        const { brain, stagedLevel, ...rest } = t;
         return rest;
       };
       const openTrades = rawOpenTrades.filter(isTradeSpaceTrade).map(sanitizeTrade);
-      const cleanRecentClosed = recentClosed.filter(isTradeSpaceTrade).map(sanitizeTrade);
+      const cleanRecentClosed = recentClosed.filter(isTradeSpaceTrade);
 
       const activeTrades = openTrades.filter((trade) => ACTIVE_STATES.includes(trade.status) || trade.status === "pending");
       const currentEnabledModels = config.enabledModels || {};
-      const isModelActiveInCfg = (mId) => !mId || (
-        isPortfolioModelId(mId) ? isPortfolioModelEnabled(mId, config) : currentEnabledModels[mId] !== false
-      );
       const stagedTrades = openTrades.filter((trade) => {
         if (!["staged", "armed", "confirming"].includes(trade.status)) return false;
         const mId = trade.modelId || trade.entryModel?.id;
-        return isModelActiveInCfg(mId);
+        return !mId || currentEnabledModels[mId] !== false;
       });
       // Surface every nonterminal execution/reconciliation state without reproducing engine transitions.
       const executionTrades = openTrades.filter((trade) => !activeTrades.includes(trade) && !stagedTrades.includes(trade));
@@ -242,27 +186,13 @@ export async function GET() {
       const mainSymbolsList = Array.isArray(mainWatchlistSymbols) ? mainWatchlistSymbols : [];
       const mainSymbolSet = new Set(mainSymbolsList.map((s) => canonOf(s)));
 
-      const isRecommendedFleet = config.strategyProfile === "recommended_3asset";
-      const portfolioScopeSet = new Set((config.portfolioUniverse?.length ? config.portfolioUniverse : RECOMMENDED_PORTFOLIO_UNIVERSE).map((s) => canonOf(s)));
-      const nowPortfolioCheck = (() => {
-        const dt = new Date();
-        const dow = getEetDayOfWeek(dt);
-        if (dow === 0 || dow === 6) return { permitted: false, isDeadZone: false, reason: "Weekend Standby: 10-Model Portfolio trades Mon-Fri EET." };
-        if (isDeadZone(dt)) return { permitted: false, isDeadZone: true, reason: "Daily Rollover Dead Zone (00:00 - 02:00 EET)." };
-        return { permitted: true, isDeadZone: false, reason: "10-Model Fleet Active (Mon-Fri EET)." };
-      })();
-
       // Sanitize rankedPairs and ensure isInMainWatchlist flag & session profiles are synchronized with live config
-      const baseRanked = isRecommendedFleet
-        ? (leaderboard.rankedPairs || []).filter((pair) => portfolioScopeSet.has(canonOf(pair?.symbol || pair?.tradeableSymbol)))
-        : (leaderboard.rankedPairs || []);
-      let sanitizedRanked = baseRanked.map((pair) => {
+      let sanitizedRanked = (leaderboard.rankedPairs || []).map((pair) => {
         const { snapshot, ...rest } = pair;
         const c = canonOf(rest.symbol || rest.tradeableSymbol);
         const inMain = mainSymbolSet.has(c);
         const sym = rest.symbol || rest.tradeableSymbol;
-        const usesPortfolioClock = isRecommendedFleet || isPortfolioModelId(rest.entryModel?.id || rest.stagedLevel?.modelId);
-        const livePermitted = usesPortfolioClock ? nowPortfolioCheck : isTradingPermittedNow(new Date(), config, sym);
+        const livePermitted = isTradingPermittedNow(new Date(), config, sym);
         const profileForPair = getSymbolSessionProfile(sym, config);
         const isSessionActive = Boolean(livePermitted.permitted);
 
@@ -339,7 +269,7 @@ export async function GET() {
       // Strict Model Sanitization: If an entry model was disabled in settings, strip it immediately from leaderboard pairs
       for (const pair of sanitizedRanked) {
         const mId = pair.entryModel?.id || pair.stagedLevel?.modelId;
-        if (mId && !isModelActiveInCfg(mId)) {
+        if (mId && currentEnabledModels[mId] === false) {
           pair.stagedLevel = null;
           pair.entryModel = null;
           pair.targets = [];
@@ -386,6 +316,19 @@ export async function GET() {
         primeSetups: [],
       };
 
+      // Check if scan is stale or missing watchlist symbols
+      const scannedAtMs = leaderboard?.scannedAt ? new Date(leaderboard.scannedAt).getTime() : 0;
+      const scanIntervalMs = Number(config?.scanIntervalMs || 300000);
+      const isScanStale = !scannedAtMs || (Date.now() - scannedAtMs > scanIntervalMs);
+      const hasMissingSymbols = missingMainSymbols.length > 0;
+
+      // If scan is stale or missing watchlist symbols, trigger scan immediately ONLY IF ENABLED
+      const scanNow = Date.now();
+      if (isEnabled && (isScanStale || hasMissingSymbols) && !g._tsAutonomousScanning && (scanNow - lastBackgroundScanTriggerAt > (hasMissingSymbols ? 10000 : 60000))) {
+        lastBackgroundScanTriggerAt = scanNow;
+        runAutonomousScan(hasMissingSymbols ? "watchlist_symbol_added" : "interval").catch(() => {});
+      }
+
       const events = [...rawOpenTrades.filter(isTradeSpaceTrade), ...cleanRecentClosed].flatMap((trade) =>
         (Array.isArray(trade.events) ? trade.events : []).map((event, index, timeline) => ({
           ...event,
@@ -409,7 +352,6 @@ export async function GET() {
         allTimeSlots: getAllTimeSlots(config),
         allSymbolProfiles: SYMBOL_SESSION_PROFILES,
         allEntryModels: ENTRY_MODEL_DEFINITIONS,
-        allPortfolioModels: PORTFOLIO_MODEL_DEFINITIONS,
         mainWatchlistSymbols: Array.isArray(mainWatchlistSymbols) ? mainWatchlistSymbols : [],
         allWatchlistSymbols: allWatchlistSymbols || [],
         universe: allWatchlistSymbols.length ? allWatchlistSymbols : (config.universe || []),

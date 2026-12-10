@@ -11,28 +11,23 @@ import { TelemetryValue, formatPrice, finiteNumber, markPriceFor, calculateSlDis
 import { resolveRadarTradeIdeaPricing } from "../../lib/autonomous/tradeDrawing";
 import ModelBadge from "./ModelBadge";
 import SessionLedDot from "./SessionLedDot";
-import { isPortfolioRadarPair, isUiPortfolioModelEnabled, PORTFOLIO_MODEL_CARDS } from "./modelMeta.js";
 
 export default function BrainInspectorModal({ pair, onClose, ticks = {}, config = {} }) {
   const dialogRef = useRef(null);
   const [activeTab, setActiveTab] = useState("chart"); // "chart" | "structure" | "confluence" | "all"
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
 
   useEffect(() => {
     const previousFocus = document.activeElement;
     dialogRef.current?.focus();
     const onKey = (event) => {
-      if (event.key === "Escape") onCloseRef.current?.();
+      if (event.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      previousFocus?.focus?.();
+      previousFocus?.focus();
     };
-  }, []);
+  }, [onClose]);
 
   if (!pair) return null;
 
@@ -76,23 +71,6 @@ export default function BrainInspectorModal({ pair, onClose, ticks = {}, config 
       ? brain.gatekeeperVeto
       : Boolean(horizonGate?.vetoActive || brain.dayTraderContext?.ltfGatekeeper?.vetoActive);
 
-  const isPortfolio = isPortfolioRadarPair(pair, config);
-  const pCtx = pair.portfolioContext || pair.evidence || {};
-  const assetKey = String(pair.canonicalSymbol || pair.symbol || "").toUpperCase().replace(/\.I$/i, "");
-  const assetModels = Array.isArray(pair.modelStatuses) && pair.modelStatuses.length > 0
-    ? pair.modelStatuses
-    : PORTFOLIO_MODEL_CARDS.filter((m) => m.asset === assetKey).map((m) => ({
-        id: m.id,
-        name: m.name,
-        shortName: m.short,
-        tf: m.tf,
-        holdMode: m.hold,
-        state: isUiPortfolioModelEnabled(m, config) ? "STANDBY" : "DISABLED",
-        dir: 0,
-        windowLabel: m.tf,
-        conditionNote: m.description,
-      }));
-
   const gatekeeperStatus =
     brain.gatekeeperStatus ||
     horizonGate?.triggerStatus ||
@@ -102,9 +80,7 @@ export default function BrainInspectorModal({ pair, onClose, ticks = {}, config 
   const modelName =
     pair.entryModel?.name ||
     staged?.modelName ||
-    (isPortfolio
-      ? `${assetKey} Portfolio Fleet (${assetModels.length} Models · 40/30/30)`
-      : pair.status === "WATCHING_RETRACE"
+    (pair.status === "WATCHING_RETRACE"
       ? "Scanning Retracement Entry (FVG / OTE)"
       : "Scanning Market Structure");
 
@@ -112,14 +88,12 @@ export default function BrainInspectorModal({ pair, onClose, ticks = {}, config 
     pair.entryModel?.rationale ||
     staged?.rationale ||
     pair.statusReason ||
-    (isPortfolio
-      ? "Monitoring closed D1/H4/H1/M15 triggers with market entries and 40/30/30 partial exits."
-      : "Monitoring order flow and dealing range discount/premium.");
+    "Monitoring order flow and dealing range discount/premium.";
 
-  const macroLabel = isPortfolio
-    ? "Daily Trend (D1 EMA20/EMA50)"
-    : (pair.scenario?.macroTf ? `${pair.scenario.macroTf} Macro Compass` : "1D / 4H Macro Bias");
-  const gatekeeperLabel = isPortfolio ? "Execution Rules (Mon-Fri EET)" : `${pair.scenario?.gatekeeperTf || "15M"} Gatekeeper`;
+  const macroLabel = pair.scenario?.macroTf
+    ? `${pair.scenario.macroTf} Macro Compass`
+    : "1D / 4H Macro Bias";
+  const gatekeeperLabel = `${pair.scenario?.gatekeeperTf || "15M"} Gatekeeper`;
 
   const pricing = resolveRadarTradeIdeaPricing(pair);
   const markPrice = markPriceFor(pair, ticks);
@@ -586,14 +560,10 @@ export default function BrainInspectorModal({ pair, onClose, ticks = {}, config 
                   style={{
                     fontSize: 10,
                     fontWeight: 700,
-                    color: (!isPortfolio && gatekeeperVeto) ? "var(--red)" : "var(--green)",
+                    color: gatekeeperVeto ? "var(--red)" : "var(--green)",
                   }}
                 >
-                  {isPortfolio
-                    ? "✓ Market Entry · 40/30/30 @ 1.5/2.5/4.0R"
-                    : gatekeeperVeto
-                    ? "⚠ 15M Retracement Gate Active"
-                    : "✓ Gatekeeper Cleared"}
+                  {gatekeeperVeto ? "⚠ 15M Retracement Gate Active" : "✓ Gatekeeper Cleared"}
                 </span>
               </div>
               <div style={{ color: "var(--muted)" }}>{modelRationale}</div>
@@ -626,43 +596,12 @@ export default function BrainInspectorModal({ pair, onClose, ticks = {}, config 
             </div>
 
             <div style={panel}>
-              {isPortfolio ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div style={{ fontWeight: 700, color: "var(--accent)", fontSize: 12 }}>
-                    {assetKey} Portfolio Fleet Models ({assetModels.length})
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: 8 }}>
-                    {assetModels.map((m) => (
-                      <div key={m.id} style={{ background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 6, padding: 8, fontSize: 11 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
-                          <span>{m.name}</span>
-                          <span style={{ fontFamily: "monospace", color: m.state === "TRIGGERED" ? "var(--green)" : m.state === "ACTIVE_WINDOW" ? "var(--accent)" : "var(--muted)" }}>
-                            {m.state}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 3 }}>
-                          {m.tf} · {m.holdMode} · {m.windowLabel}
-                        </div>
-                        {m.conditionNote && <div style={{ fontSize: 10, color: "var(--fg)", marginTop: 3 }}>{m.conditionNote}</div>}
-                      </div>
-                    ))}
-                  </div>
-                  {pCtx.dAtr10 > 0 && (
-                    <div style={{ fontSize: 11, color: "var(--muted)", fontFamily: "monospace" }}>
-                      D1 ATR(10): {pCtx.dAtr10}
-                      {pCtx.d1Rsi2 != null ? ` · D1 RSI(2): ${pCtx.d1Rsi2}` : ""}
-                      {pCtx.hh10H4 != null ? ` · H4 Don10: [${pCtx.ll10H4} - ${pCtx.hh10H4}]` : ""}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <RangeTelemetry
-                  brain={brain}
-                  range={pair.range || brain.dealingRange || brain.ranges?.H4}
-                  dealingRange={pair.dealingRange || brain.dealingRange || brain.ranges?.H4}
-                  price={markPrice}
-                />
-              )}
+              <RangeTelemetry
+                brain={brain}
+                range={pair.range || brain.dealingRange || brain.ranges?.H4}
+                dealingRange={pair.dealingRange || brain.dealingRange || brain.ranges?.H4}
+                price={markPrice}
+              />
             </div>
           </div>
         )}

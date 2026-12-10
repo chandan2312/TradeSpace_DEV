@@ -1,6 +1,5 @@
 import assert from "node:assert";
 import { scanUniverse, evaluateSymbol } from "./lib/autonomous/scanner.js";
-import { selectOptimalEntryLevel } from "./lib/autonomous/levels.js";
 import { SCENARIOS } from "./lib/autonomous/scenarios.js";
 
 console.log("=======================================================");
@@ -43,185 +42,243 @@ const frames = {
   snapshot: { timeframes: { M30: { count: 60 }, M15: { count: 60 }, H4: { count: 40 } } },
 };
 
-const scanNow = Date.parse("2026-10-06T14:30:00Z"); // Tuesday NY Killzone
-const dayEval = evaluateSymbol("EURUSD", frames, new Map(), {}, scanNow, SCENARIOS.DAY);
+const dayEval = evaluateSymbol("EURUSD", frames, new Map(), {}, Date.now(), SCENARIOS.DAY);
 assert.strictEqual(dayEval.resolution.scenario.id, "day", "Day evaluation scenario ID should be 'day'");
 assert.strictEqual(dayEval.resolution.scenario.macroTf, "H4", "Day macro TF should be H4");
 assert.strictEqual(dayEval.resolution.scenario.gatekeeperTf, "15M", "Day gatekeeper TF should be 15M");
 pass("Day evaluation resolves 4H macro and 15M gatekeeper");
 
-const swingAliasEval = evaluateSymbol("EURUSD", frames, new Map(), {}, scanNow, SCENARIOS.SWING);
-assert.strictEqual(SCENARIOS.SWING, SCENARIOS.DAY, "SCENARIOS.SWING compatibility alias resolves to DAY");
-assert.strictEqual(swingAliasEval.resolution.scenario.id, "day", "Legacy Swing scenario normalizes to 'day'");
-pass("Legacy Swing compatibility alias resolves cleanly to unified DAY");
+const swingEval = evaluateSymbol("EURUSD", frames, new Map(), {}, Date.now(), SCENARIOS.SWING);
+assert.strictEqual(swingEval.resolution.scenario.id, "swing", "Swing evaluation scenario ID should be 'swing'");
+assert.strictEqual(swingEval.resolution.scenario.macroTf, "D1", "Swing macro TF should be D1");
+assert.strictEqual(swingEval.resolution.scenario.gatekeeperTf, "1H", "Swing gatekeeper TF should be 1H");
+pass("Swing evaluation resolves D1 macro and 1H gatekeeper");
 
-const scalpAliasEval = evaluateSymbol("EURUSD", frames, new Map(), {}, scanNow, SCENARIOS.SCALP);
-assert.strictEqual(SCENARIOS.SCALP, SCENARIOS.DAY, "SCENARIOS.SCALP compatibility alias resolves to DAY");
-assert.strictEqual(scalpAliasEval.resolution.scenario.id, "day", "Legacy Scalp scenario normalizes to 'day'");
-pass("Legacy Scalp compatibility alias resolves cleanly to unified DAY");
+const scalpEval = evaluateSymbol("EURUSD", frames, new Map(), {}, Date.now(), SCENARIOS.SCALP);
+assert.strictEqual(scalpEval.resolution.scenario.id, "scalp", "Scalp evaluation scenario ID should be 'scalp'");
+assert.strictEqual(scalpEval.resolution.scenario.macroTf, "M30", "Scalp macro TF should be M30");
+assert.strictEqual(scalpEval.resolution.scenario.gatekeeperTf, "M5", "Scalp gatekeeper TF should be M5");
+pass("Scalp evaluation resolves 30M macro and 5M gatekeeper");
 
-// 2. Test scanUniverse strictly emitting 1 DAY card per symbol
-console.log("\n--- 2. Testing Unified DAY Card Generation in scanUniverse ---");
+// 2. Test scanUniverse evaluating all 3 official horizons per symbol
+console.log("\n--- 2. Testing Multi-Horizon Generation in scanUniverse ---");
 const mockConfig = {
   mainWatchlistSymbols: ["EURUSD", "GBPUSD"],
   universe: ["EURUSD", "GBPUSD"],
-  now: scanNow,
-  horizonMode: "day",
+  enableScalpHorizon: true,
+  enabledHorizons: { day: true, swing: true, scalp: true },
   frames: {
     EURUSD: frames,
     GBPUSD: frames,
   },
-  useM1Refinement: false,
+  useM1Refinement: true,
 };
 
 const scanResult = await scanUniverse(mockConfig, ["EURUSD", "GBPUSD"]);
 assert(Array.isArray(scanResult.rankedPairs), "rankedPairs should be an array");
 
+// For 2 symbols with 3 horizons each (when scalp enabled), we should have up to 6 cards in rankedPairs
 const eurusdCards = scanResult.rankedPairs.filter(p => p.symbol === "EURUSD");
-assert.strictEqual(eurusdCards.length, 1, "EURUSD should generate strictly 1 unified DAY card");
-pass("Single symbol EURUSD generates strictly 1 DAY card under Retail Trap architecture");
+assert.strictEqual(eurusdCards.length, 3, "EURUSD should generate exactly 3 cards (1 per horizon when scalp enabled)");
+pass("Single symbol EURUSD generates 3 cards across official horizons when scalp enabled");
 
-const dayCard = eurusdCards[0];
-assert.strictEqual(dayCard.horizon, "day", "Card horizon must be 'day'");
+const dayCard = eurusdCards.find(c => c.horizon === "day");
+const swingCard = eurusdCards.find(c => c.horizon === "swing");
+const scalpCard = eurusdCards.find(c => c.horizon === "scalp");
+
+assert(dayCard, "Day card should exist");
+assert(swingCard, "Swing card should exist");
+assert(scalpCard, "Scalp card should exist");
+pass("All 3 horizons (Day, Swing, Scalp) are present for EURUSD when enabled");
+
+// Verify that when Scalp is disabled (default), only 2 cards are generated (Day and Swing)
+const scanDisabledScalp = await scanUniverse({ ...mockConfig, enableScalpHorizon: false, enabledHorizons: { day: true, swing: true, scalp: false } }, ["EURUSD"]);
+const cardsWithoutScalp = scanDisabledScalp.rankedPairs.filter(p => p.symbol === "EURUSD");
+assert.strictEqual(cardsWithoutScalp.length, 2, "EURUSD should generate exactly 2 cards when scalp is disabled");
+assert(!cardsWithoutScalp.some(c => c.horizon === "scalp"), "Scalp card must be omitted when scalp horizon is disabled");
+pass("Unticking/disabling scalp horizon strictly blocks scalp card generation");
+
 assert.strictEqual(dayCard.radarKey, "EURUSD:day", "Day card radarKey matches symbol:day");
-assert.strictEqual(dayCard.horizonBadge, "4H-15M", "Day card badge is 4H-15M");
-pass("DAY card carries proper radarKey and 4H-15M badge");
+assert.strictEqual(swingCard.radarKey, "EURUSD:swing", "Swing card radarKey matches symbol:swing");
+assert.strictEqual(scalpCard.radarKey, "EURUSD:scalp", "Scalp card radarKey matches symbol:scalp");
+pass("Each card has unique radarKey preventing React key collisions");
 
-// 3. Test legacy horizonMode normalization in scanUniverse
-console.log("\n--- 3. Testing Legacy horizonMode Normalization in scanUniverse ---");
+assert.strictEqual(dayCard.horizonBadge, "4H-15M", "Day card badge is 4H-15M");
+assert.strictEqual(swingCard.horizonBadge, "1D-1H", "Swing card badge is 1D-1H");
+assert.strictEqual(scalpCard.horizonBadge, "30M-5M", "Scalp card badge is 30M-5M");
+pass("Each card carries proper institutional horizon badge");
+
+// 3. Test filtering by horizonMode in scanUniverse
+console.log("\n--- 3. Testing horizonMode Filtering in scanUniverse ---");
+const dayOnlyScan = await scanUniverse({ ...mockConfig, horizonMode: "day" }, ["EURUSD"]);
+const dayOnlyCards = dayOnlyScan.rankedPairs.filter(p => p.symbol === "EURUSD");
+assert.strictEqual(dayOnlyCards.length, 1, "Only 1 card generated when horizonMode is 'day'");
+assert.strictEqual(dayOnlyCards[0].horizon, "day", "Card horizon is 'day'");
+pass("horizonMode: 'day' restricts scan strictly to Day horizon");
+
 const swingOnlyScan = await scanUniverse({ ...mockConfig, horizonMode: "swing" }, ["EURUSD"]);
 const swingOnlyCards = swingOnlyScan.rankedPairs.filter(p => p.symbol === "EURUSD");
-assert.strictEqual(swingOnlyCards.length, 1, "Legacy swing horizonMode produces 1 unified card");
-assert.strictEqual(swingOnlyCards[0].horizon, "day", "Card horizon normalizes to 'day'");
+assert.strictEqual(swingOnlyCards.length, 1, "Only 1 card generated when horizonMode is 'swing'");
+assert.strictEqual(swingOnlyCards[0].horizon, "swing", "Card horizon is 'swing'");
+pass("horizonMode: 'swing' restricts scan strictly to Swing horizon");
 
 const scalpOnlyScan = await scanUniverse({ ...mockConfig, horizonMode: "scalp" }, ["EURUSD"]);
 const scalpOnlyCards = scalpOnlyScan.rankedPairs.filter(p => p.symbol === "EURUSD");
-assert.strictEqual(scalpOnlyCards.length, 1, "Legacy scalp horizonMode produces 1 unified card");
-assert.strictEqual(scalpOnlyCards[0].horizon, "day", "Card horizon normalizes to 'day'");
-pass("scanUniverse normalizes legacy swing/scalp modes strictly to Day horizon");
+assert.strictEqual(scalpOnlyCards.length, 1, "Only 1 card generated when horizonMode is 'scalp'");
+assert.strictEqual(scalpOnlyCards[0].horizon, "scalp", "Card horizon is 'scalp'");
+pass("horizonMode: 'scalp' restricts scan strictly to Scalp horizon");
 
-// 4. Test single-active-trade per symbol deduplication
-console.log("\n--- 4. Testing Day Trade Symbol Deduplication ---");
+// 4. Test multi-horizon deduplication logic
+console.log("\n--- 4. Testing Multi-Horizon Deduplication Coexistence ---");
 const now = Date.now();
 const openStates = ["staged", "armed", "active"];
+
+// Simulated existing trades in database
 const recentTrades = [
   {
     symbol: "EURUSD",
     canonicalSymbol: "EURUSD",
     status: "active",
-    horizon: "day",
-    scenario: { id: "day" },
-    fingerprint: "EURUSD_1_M15_retail_trap_inducement",
+    horizon: "swing",
+    scenario: { id: "swing" },
+    fingerprint: "EURUSD_1_H1_fvg",
     createdAt: new Date(now - 3600000),
   },
 ];
 
-const duplicateDaySetup = {
+// Setup candidate 1: new Swing trade on EURUSD (should be blocked by existing open Swing trade)
+const newSwingSetup = {
+  symbol: "EURUSD",
+  horizon: "swing",
+  scenario: { id: "swing" },
+  fingerprint: "EURUSD_1_H1_ote",
+};
+
+const setup1Horizon = newSwingSetup.scenario?.id || newSwingSetup.horizon || "day";
+const blockedSwing = recentTrades.some(t => {
+  const sameSymbol = [t.symbol, t.canonicalSymbol].includes(newSwingSetup.symbol);
+  const tradeHorizon = t.horizon || t.scenario?.id || "day";
+  const sameHorizon = tradeHorizon === setup1Horizon;
+  return sameSymbol && sameHorizon && openStates.includes(t.status);
+});
+assert.strictEqual(blockedSwing, true, "New Swing trade SHOULD be blocked if a Swing trade is already open");
+pass("Same-horizon open trade correctly blocks duplicate on same horizon");
+
+// Setup candidate 2: new Day trade on EURUSD (should NOT be blocked by existing open Swing trade!)
+const newDaySetup = {
   symbol: "EURUSD",
   horizon: "day",
   scenario: { id: "day" },
-  fingerprint: "EURUSD_1_M15_retail_trap_trendline",
+  fingerprint: "EURUSD_1_15M_fvg",
 };
 
-const blockedDup = recentTrades.some(t => {
-  const sameSymbol = [t.symbol, t.canonicalSymbol].includes(duplicateDaySetup.symbol);
-  const sameHorizon = (t.horizon || t.scenario?.id || "day") === (duplicateDaySetup.scenario?.id || "day");
+const setup2Horizon = newDaySetup.scenario?.id || newDaySetup.horizon || "day";
+const blockedDay = recentTrades.some(t => {
+  const sameSymbol = [t.symbol, t.canonicalSymbol].includes(newDaySetup.symbol);
+  const tradeHorizon = t.horizon || t.scenario?.id || "day";
+  const sameHorizon = tradeHorizon === setup2Horizon;
   return sameSymbol && sameHorizon && openStates.includes(t.status);
 });
-assert.strictEqual(blockedDup, true, "Duplicate Day trade on same symbol is blocked while trade is active");
-pass("Single active trade per symbol deduplication enforced");
+assert.strictEqual(blockedDay, false, "New Day trade should NOT be blocked by open Swing trade");
+pass("Different-horizon trade (Day) coexists smoothly with open Swing trade on same symbol");
 
-// 5. Test Retail Trap 3-Tier Structural Target Ladder on Organic NAS100 Setup
-console.log("\n--- 5. Testing Organic Retail Trap Structural Target Ladder ---");
-const nasNowMs = Date.parse("2026-10-06T14:30:00Z"); // Tuesday NY Killzone
-const nasNowSec = Math.floor(nasNowMs / 1000);
-const nasStartSec = nasNowSec - 45 * 900;
-const nasM15Bars = [];
-for (let i = 0; i < 45; i++) {
-  const t = nasStartSec + i * 900;
-  if (i === 12 || i === 24) {
-    nasM15Bars.push({ time: t, open: 20020, high: 20045, low: 20010, close: 20015, volume: 120 });
-  } else if (i === 11 || i === 13 || i === 23 || i === 25) {
-    nasM15Bars.push({ time: t, open: 20010, high: 20025, low: 20000, close: 20012, volume: 100 });
-  } else if (i === 40) {
-    nasM15Bars.push({ time: t, open: 20035, high: 20080, low: 20012, close: 20015, volume: 320 }); // Pin bounce short @ EQH
-  } else if (i === 41) {
-    nasM15Bars.push({ time: t, open: 20015, high: 20020, low: 20010, close: 20018, volume: 220 }); // Sweep extreme 20010
-  } else if (i === 42) {
-    nasM15Bars.push({ time: t, open: 20018, high: 20068, low: 20016, close: 20062, volume: 600 }); // Displacement up
-  } else if (i === 43) {
-    nasM15Bars.push({ time: t, open: 20062, high: 20072, low: 20042, close: 20066, volume: 300 }); // FVG [20020, 20042]
-  } else if (i === 44) {
-    nasM15Bars.push({ time: t, open: 20066, high: 20070, low: 20052, close: 20058, volume: 150 });
-  } else {
-    const base = 20010 + ((i % 4) - 1.5) * 6;
-    nasM15Bars.push({ time: t, open: base, high: base + 12, low: base - 12, close: base + 2, volume: 100 });
+// 5. Test Horizon Level Separation and Distinct Risk Scale
+console.log("\n--- 5. Testing Horizon Level Separation and Distinct Risk Scale ---");
+const testMarketNow = new Date("2026-03-30T14:30:00Z").getTime();
+const createBars = (count, start, end, noise = 5) => {
+  const bars = [];
+  const step = (end - start) / count;
+  let p = start;
+  for (let i = 0; i < count; i++) {
+    const open = p;
+    const close = p + step;
+    const high = Math.max(open, close) + noise;
+    const low = Math.min(open, close) - noise;
+    bars.push({
+      time: Math.floor((testMarketNow - (count - i) * 60000) / 1000),
+      open, high, low, close, volume: 100, closed: true,
+    });
+    p = close;
   }
-}
+  return bars;
+};
 
-const nasD1Bars = Array.from({ length: 24 }, (_, i) => ({
-  time: nasNowSec - (24 - i) * 86400,
-  open: 19600 + i * 18,
-  high: 19660 + i * 18,
-  low: 19560 + i * 18,
-  close: 19640 + i * 18,
-  volume: 1000,
-}));
-const nasH4Bars = Array.from({ length: 40 }, (_, i) => {
-  const b = i < 32 ? 19850 + i * 12 : 20234 - (i - 31) * 28;
-  return {
-    time: nasNowSec - (40 - i) * 14400,
-    open: b,
-    high: b + 25,
-    low: b - 25,
-    close: b + (i < 32 ? 10 : -18),
-    volume: 500,
-  };
-});
+const marketFrames = {
+  D1: [
+    { time: 1, open: 19000, high: 19500, low: 18900, close: 19400 },
+    { time: 2, open: 19400, high: 20100, low: 19350, close: 20000 },
+    { time: 3, open: 20000, high: 20500, low: 19900, close: 20400 },
+    { time: 4, open: 20400, high: 20450, low: 19750, close: 19800 },
+  ],
+  H4: [
+    ...createBars(30, 19400, 20400, 20),
+    ...createBars(10, 20400, 19800, 15),
+  ],
+  H1: [
+    ...createBars(35, 19500, 20200, 10),
+    ...createBars(15, 20200, 19800, 8),
+  ],
+  M15: [
+    ...createBars(30, 20100, 19900, 5),
+    ...createBars(30, 19900, 19800, 4),
+  ],
+  M5: [
+    ...createBars(30, 19950, 19850, 3),
+    ...createBars(30, 19850, 19800, 2),
+  ],
+  M1: [
+    ...createBars(30, 19880, 19820, 1.5),
+    ...createBars(30, 19820, 19800, 1),
+  ],
+  snapshot: {
+    timeframes: {
+      D1: { count: 4 },
+      H4: { count: 40 },
+      H1: { count: 50 },
+      M15: { count: 60 },
+      M5: { count: 60 },
+      M1: { count: 60 },
+    }
+  }
+};
 
-const nasH1Bars = Array.from({ length: 24 }, (_, i) => {
-  const b = 19980 + i * 4;
-  return {
-    time: nasNowSec - (24 - i) * 3600,
-    open: b,
-    high: b + 15,
-    low: b - 10,
-    close: b + 8,
-    volume: 250,
-  };
-});
+const dayRes = evaluateSymbol("NAS100", marketFrames, new Map(), { minRR: 1.8 }, testMarketNow, SCENARIOS.DAY);
+const swingRes = evaluateSymbol("NAS100", marketFrames, new Map(), { minRR: 1.8 }, testMarketNow, SCENARIOS.SWING);
 
-const trapLevel = selectOptimalEntryLevel({
-  symbol: "NAS100",
-  dir: 1,
-  scenario: SCENARIOS.DAY,
-  frames: { D1: nasD1Bars, H4: nasH4Bars, H1: nasH1Bars, M15: nasM15Bars },
-  ranges: {
-    H4: { high: 20300, low: 19800, eq: 20050 },
-    H1: { high: 20250, low: 19950, eq: 20100 },
-  },
-  targetDOL: { name: "H4 External High", price: 20300, targetSide: "BSL", causal: true, confirmationTime: 1 },
-  brain: {
-    macroDir: 1,
-    allowedToLong: true,
-    conviction: 80,
-    dealingRange: { high: 20300, low: 19800, eq: 20050, coveragePct: 48 },
-    h4CoveragePct: 48,
-    m15CoveragePct: 60,
-  },
-  config: { minRR: 1.8, now: nasNowMs },
-});
+assert(dayRes.stagedLevel, "Day trade staged level should be resolved");
+assert(swingRes.stagedLevel, "Swing trade staged level should be resolved");
 
-assert(trapLevel && String(trapLevel.modelId || "").startsWith("retail_trap_"), "Organic NAS100 setup resolves a Retail Trap model");
-assert(trapLevel.sl < trapLevel.entry, `Long SL (${trapLevel.sl}) sits cleanly below entry (${trapLevel.entry})`);
-assert(Array.isArray(trapLevel.targets) && trapLevel.targets.length === 3, "Retail Trap emits 3-tier partial target ladder");
-const dayT1 = trapLevel.targets[0].price;
-const dayT2 = trapLevel.targets[1].price;
-const dayT3 = trapLevel.targets[2].price;
-assert(dayT1 > trapLevel.entry && dayT2 > dayT1 && dayT3 > dayT2, `Long target ladder strictly ascending (T1: ${dayT1} < T2: ${dayT2} < Runner: ${dayT3})`);
-pass(`Retail Trap 3-tier ladder verified [${trapLevel.modelId}] (${trapLevel.targets.map(t => `${Math.round(t.fraction * 100)}%`).join("/")})`);
+const dayRisk = Math.abs(dayRes.stagedLevel.entry - dayRes.stagedLevel.sl);
+const macroCandidate = swingRes.stagedLevel.allCandidates?.find(c => c.tf === "D1") || swingRes.stagedLevel;
+const swingRisk = Math.abs(macroCandidate.entry - macroCandidate.sl);
+
+assert(swingRisk > dayRisk * 2.0, `Swing macro risk (${swingRisk.toFixed(2)}) should be significantly larger than Day risk (${dayRisk.toFixed(2)})`);
+pass(`Swing macro risk (${swingRisk.toFixed(2)} pts) scales proportionally above Day risk (${dayRisk.toFixed(2)} pts)`);
+
+const entryDiff = Math.abs(dayRes.stagedLevel.entry - swingRes.stagedLevel.entry);
+assert(entryDiff > 30, `Entry levels should have distinct structural separation (>30 pts, got ${entryDiff.toFixed(2)})`);
+pass(`Distinct structural entry separation confirmed (${entryDiff.toFixed(2)} pts apart)`);
+
+const slDiff = Math.abs(dayRes.stagedLevel.sl - swingRes.stagedLevel.sl);
+assert(slDiff > 100, `Stop loss levels should reflect distinct structural anchor boundaries (>100 pts, got ${slDiff.toFixed(2)})`);
+pass(`Stop losses anchored to distinct horizon boundaries (${slDiff.toFixed(2)} pts apart)`);
+
+// 6. Test Removal of Artificial TP Ceiling & Pure Structural Target Anchoring
+console.log("\n--- 6. Testing Removal of Artificial TP Ceiling & Pure Structural Target Anchoring ---");
+assert.strictEqual(dayRes.stagedLevel.tp, 19380, "Day TP should match structural target (19380)");
+assert(dayRes.stagedLevel.rr > 5.0, `Day runner RR (${dayRes.stagedLevel.rr}R) should not be capped at 5.0R`);
+pass(`Day runner target naturally expands to pure structural DOL (${dayRes.stagedLevel.rr}R > previous 5.0R ceiling)`);
+
+assert.strictEqual(macroCandidate.tp, 18900, "Swing TP should match macro D1 dealing range low (18900)");
+pass(`Swing runner target anchors strictly to macro D1 boundary (${macroCandidate.tp})`);
+
+const dayT1 = dayRes.stagedLevel.targets[0].price;
+const dayT2 = dayRes.stagedLevel.targets[1].price;
+const dayT3 = dayRes.stagedLevel.targets[2].price;
+assert(dayT1 > dayT2 && dayT2 > dayT3, "Short targets must follow strictly descending ladder (T1 > T2 > T3)");
+pass(`Target ladder maintains strictly progressive ordering (T1: ${dayT1} > T2: ${dayT2} > Runner: ${dayT3})`);
 
 console.log("\n=======================================================");
 console.log(`TEST SUMMARY: ${passed} PASSED, 0 FAILED`);
 console.log("=======================================================");
-console.log("🎯 RETAIL TRAP RADAR & DAY-HORIZON UNIFICATION VALIDATED WITH 100% SUCCESS!\n");
+console.log("🎯 MULTI-HORIZON RADAR ARCHITECTURE VALIDATED WITH 100% SUCCESS!\n");

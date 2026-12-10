@@ -206,7 +206,7 @@ export default function StagedTradeModal({
                     gap: 4,
                   }}
                 >
-                  <Shield size={11} /> DYNAMIC STRUCTURAL TARGET
+                  <Shield size={11} /> PROP-FIRM SAFE (1.5R–3.0R)
                 </span>
                 <span
                   style={{
@@ -409,7 +409,7 @@ export default function StagedTradeModal({
         {(modalTab === "targets" || modalTab === "all") && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ fontSize: 12, fontWeight: 800, color: "var(--purple, #c084fc)", display: "flex", alignItems: "center", gap: 6 }}>
-              <Shield size={14} /> Dynamic Structural Target Pipeline
+              <Shield size={14} /> Prop-Firm Safe Execution Pipeline (1.5R–3.0R Bracket)
             </div>
 
             <div
