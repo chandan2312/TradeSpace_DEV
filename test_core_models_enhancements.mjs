@@ -154,75 +154,77 @@ const frames = {
 pass("OTE 50% equilibrium structures configured and supported");
 
 // ---------------------------------------------------------------------------
-// 6. Displacement Momentum Breakout (Model 6)
+// 6. Retail Trap Fleet Integration (Models, Magic, Store, Timeslots, ASLE, APVE)
 // ---------------------------------------------------------------------------
-console.log("\n--- 6. Testing Displacement Momentum Breakout (Model 6) ---");
-assert.strictEqual(ENTRY_MODEL_DEFINITIONS.DISPLACEMENT_BREAKOUT.id, "displacement_breakout");
-assert.strictEqual(MODEL_SPECS.displacement_breakout.code, 6);
-assert.strictEqual(MODEL_SPECS.displacement_breakout.short, "M6");
-assert.strictEqual(getModelCode("displacement_breakout").key, "displacement_breakout");
-assert.strictEqual(typeof DEFAULT_AUTONOMOUS_CONFIG.enabledModels.displacement_breakout, "boolean");
-assert(Number.isFinite(TIME_SLOTS.LONDON_OPEN.modelAffinities.displacement_breakout));
-assert.strictEqual(TIME_SLOTS.LONDON_OPEN.modelAffinities.displacement_breakout, 35);
-assert.strictEqual(TIME_SLOTS.NEW_YORK_AM.modelAffinities.displacement_breakout, 40);
-assert.strictEqual(TIME_SLOTS.DEAD_ZONE.modelAffinities.displacement_breakout, -50);
-pass("Displacement Breakout registered across MODEL_SPECS, store, and all timeslot affinities");
+console.log("\n--- 6. Testing Retail Trap Model Architecture ---");
+assert.strictEqual(ENTRY_MODEL_DEFINITIONS.RETAIL_TRAP_INDUCEMENT.id, "retail_trap_inducement");
+assert.strictEqual(ENTRY_MODEL_DEFINITIONS.RETAIL_TRAP_BREAKOUT.id, "retail_trap_breakout");
+assert.strictEqual(MODEL_SPECS.retail_trap_inducement.code, 1);
+assert.strictEqual(MODEL_SPECS.retail_trap_inducement.short, "RT1");
+assert.strictEqual(MODEL_SPECS.retail_trap_breakout.code, 3);
+assert.strictEqual(MODEL_SPECS.retail_trap_breakout.short, "RT3");
+assert.strictEqual(getModelCode("retail_trap_breakout").key, "retail_trap_breakout");
+assert.strictEqual(typeof DEFAULT_AUTONOMOUS_CONFIG.enabledModels.retail_trap_inducement, "boolean");
+assert(Number.isFinite(TIME_SLOTS.LONDON_OPEN.modelAffinities.retail_trap_inducement));
+assert.strictEqual(TIME_SLOTS.LONDON_OPEN.modelAffinities.retail_trap_inducement, 35);
+assert.strictEqual(TIME_SLOTS.NEW_YORK_AM.modelAffinities.retail_trap_inducement, 35);
+assert.strictEqual(TIME_SLOTS.DEAD_ZONE.modelAffinities.retail_trap_inducement, -50);
+pass("Retail Trap Fleet registered across ENTRY_MODEL_DEFINITIONS, MODEL_SPECS, store, and timeslot affinities");
 
-// Stop Loss Engine for displacement_breakout
+// Stop Loss Engine for retail_trap_breakout
 const slResult = calculateStructuralStopLoss({
-  modelId: "displacement_breakout",
+  modelId: "retail_trap_breakout",
   dir: 1,
   entry: 1.1050,
   zoneLow: 1.1000,
   zoneHigh: 1.1050,
   extreme: 1.1000,
   evidence: {
-    breakoutBar: { open: 1.1010, high: 1.1050, low: 1.1000, close: 1.1050 },
-    origin: 1.1000,
+    sweepExtreme: 1.1000,
   },
 });
-assert.strictEqual(slResult.anchorPrice, 1.1000, "SL anchors at breakout origin / candle extreme");
-assert.strictEqual(slResult.anchorType, "MOMENTUM_BREAKOUT_ORIGIN");
-pass("slEngine correctly anchors displacement_breakout stop at candle origin/extreme");
+assert.strictEqual(slResult.anchorPrice, 1.1000, "SL anchors at Retail Trap failure extreme");
+assert.strictEqual(slResult.anchorType, "RETAIL_TRAP_FAILURE_EXTREME");
+pass("slEngine correctly anchors retail_trap_breakout stop at failure extreme");
 
-// Pre-Entry Validation Engine for displacement_breakout
+// Pre-Entry Validation Engine for retail_trap_breakout
 const apvePass = evaluateModelSpecificIntegrity(
   {
-    modelId: "displacement_breakout",
+    modelId: "retail_trap_breakout",
     dir: 1,
     entryPrice: 1.1050,
-    evidence: { brokenLevel: { price: 1.1020 } },
+    evidence: { sweepExtreme: 1.1020, retailBounceExtreme: 1.1080, formationTime: 1700000000 },
   },
-  { M15: [{ open: 1.1040, high: 1.1055, low: 1.1035, close: 1.1045 }] }
+  { M15: [{ time: 1700000900, open: 1.1040, high: 1.1055, low: 1.1035, close: 1.1045 }] }
 );
-assert(apvePass.pass === true, "APVE passes when price remains accepted beyond broken level");
+assert(apvePass.pass === true, "APVE passes when price holds above counter-reversal extreme");
 
 const apveFail = evaluateModelSpecificIntegrity(
   {
-    modelId: "displacement_breakout",
+    modelId: "retail_trap_breakout",
     dir: 1,
     entryPrice: 1.1050,
-    evidence: { brokenLevel: { price: 1.1020 } },
+    evidence: { sweepExtreme: 1.1020 },
   },
-  { M15: [{ open: 1.1025, high: 1.1025, low: 1.1010, close: 1.1015 }] }
+  { M15: [{ time: 1700000900, open: 1.1025, high: 1.1025, low: 1.1010, close: 1.1015 }] }
 );
-assert(apveFail.pass === false, "APVE vetoes when price closes back inside broken level");
-assert.strictEqual(apveFail.vetoes[0].code, "BREAKOUT_FAILED_REVERSAL");
-pass("APVE verifies breakout integrity and vetoes failed reversals");
+assert(apveFail.pass === false, "APVE vetoes when price closes beyond trap sweepExtreme");
+assert.strictEqual(apveFail.vetoes[0].code, "RETAIL_TRAP_ORIGIN_BREACHED");
+pass("APVE verifies Retail Trap integrity and vetoes origin breaches");
 
-// Entry Decision Engine Fitness for displacement_breakout
+// Entry Decision Engine Fitness for retail_trap_breakout
 const fitnessResult = evaluateModelFitness({
-  modelId: "displacement_breakout",
-  depthTier: "MID_RANGE",
-  isExtreme: false,
+  modelId: "retail_trap_breakout",
+  depthTier: "EXTREME_DISCOUNT",
+  isExtreme: true,
   isDeep: false,
-  isShallow: true,
-  evidence: { isMomentum: true, displacement: { valid: true } },
+  isShallow: false,
+  evidence: { displacement: { valid: true } },
   dir: 1,
 });
 assert.strictEqual(fitnessResult.fitnessScore, 20);
-assert.strictEqual(fitnessResult.fitnessTag, "DISPLACEMENT_BREAKOUT_EXPANSION");
-pass("entryDecisionEngine awards premier fitness score for active momentum displacement");
+assert.strictEqual(fitnessResult.fitnessTag, "BREAKOUT_FAKEOUT_HTF_PRIME");
+pass("entryDecisionEngine awards premier 20 fitness score for extreme breakout fakeout trap");
 
 console.log("\n===============================================================================");
 console.log(`🎯 ALL ${passed} ARCHITECTURAL ENHANCEMENT TESTS PASSED WITH 100% SUCCESS!`);

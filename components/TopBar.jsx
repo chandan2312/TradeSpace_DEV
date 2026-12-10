@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { Save, Repeat, Bell, BellPlus, Sidebar, LayoutGrid, Activity, ExternalLink, Power, Menu, X, Settings, Trash2, Wrench, BookOpen, Sun, Moon, Palette, Coffee, Compass, Zap, ChevronDown, Clock, Radar } from "lucide-react";
+import { Save, Repeat, Bell, BellPlus, Sidebar, LayoutGrid, Activity, ExternalLink, Power, Menu, X, Settings, Trash2, Wrench, BookOpen, Sun, Moon, Palette, Coffee, Compass, Zap, ChevronDown, Clock, Radar, Server } from "lucide-react";
 import { LayoutIcon } from "../lib/layouts";
 import IndicatorsMenu from "./IndicatorsMenu";
 import { useChartSettings, switchTheme, THEME_PRESETS } from "../lib/chartSettings";
@@ -33,7 +33,8 @@ export default function TopBar({
   loadedLayoutId, onUpdateLayout, onRenameLayout, onDeleteLayout,
   onOpenCorrelated, onOpenStrength,
   onOpenAutoCockpit, autoCockpitOpen, autonomousTrades = [],
-  radarPairs = [], onOpenSettings
+  radarPairs = [], onOpenSettings,
+  rightPanelMode, onToggleRiskPanel
 }) {
   const digits = tick?.digits ?? 5;
   const [settings] = useChartSettings();
@@ -243,6 +244,9 @@ export default function TopBar({
             </Link>
             <Link href="/autonomous?section=journal" className="dropdown-btn" onClick={() => setToolsMenuOpen(false)}>
               <BookOpen size={14} /> Journal
+            </Link>
+            <Link href="/autonomous?section=execution" className="dropdown-btn" onClick={() => setToolsMenuOpen(false)}>
+              <Server size={14} style={{ color: "var(--accent)" }} /> Execution Hub
             </Link>
             <div style={{ height: 1, background: "var(--border)", margin: "4px 0" }} />
             <button 
@@ -838,6 +842,27 @@ export default function TopBar({
         </button>
         <button onClick={() => onAddAlert?.()} title="Create alert at market price" aria-label="Create Alert" style={{ fontSize: 12, padding: "4px 8px", display: "flex", alignItems: "center", flexShrink: 0 }}>
           <BellPlus size={14} />
+        </button>
+        <button
+          onClick={() => onToggleRiskPanel?.()}
+          title="Multi-Account Risk Manager & Live Positions"
+          aria-label="Risk Terminal"
+          style={{
+            fontSize: 11,
+            fontWeight: 800,
+            padding: "4px 9px",
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+            flexShrink: 0,
+            borderRadius: 4,
+            background: rightPanelMode === "risk" ? "rgba(0, 240, 144, 0.16)" : "transparent",
+            border: rightPanelMode === "risk" ? "1px solid rgba(0, 240, 144, 0.45)" : "1px solid var(--border)",
+            color: rightPanelMode === "risk" ? "#00F090" : "var(--fg)",
+          }}
+        >
+          <Zap size={13} color={rightPanelMode === "risk" ? "#00F090" : "var(--accent)"} />
+          <span className="hide-mobile">Risk &amp; Exec</span>
         </button>
         <button className="ghost hide-mobile" onClick={() => setWatchlistOpen(!watchlistOpen)} title={watchlistOpen ? "Hide Watchlist" : "Show Watchlist"} aria-label="Toggle Watchlist" style={{ fontSize: 12, padding: "4px 8px", display: "flex", alignItems: "center", flexShrink: 0 }}>
           <Sidebar size={14} />

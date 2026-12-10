@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Radio,
   FileSpreadsheet,
+  Server,
 } from "lucide-react";
 import AutonomousHeader from "./AutonomousHeader";
 import PairRadar from "./PairRadar";
@@ -18,7 +19,9 @@ import BrainInspectorModal from "./BrainInspectorModal";
 import ControlConsole from "./ControlConsole";
 import AuditLog from "./AuditLog";
 import ExecutionDiagnostics from "./ExecutionDiagnostics";
+import ExecutionHub from "../execution/ExecutionHub";
 import JournalView from "../journal/JournalView";
+import { isUiPortfolioModelEnabled, PORTFOLIO_MODEL_CARDS } from "./modelMeta.js";
 import {
   tradeRiskTelemetry,
   formatPrice,
@@ -32,7 +35,7 @@ import {
 export default function AutonomousDashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [section, setSection] = useState("cockpit"); // "cockpit" | "journal" | "radar" | "audit"
+  const [section, setSection] = useState("cockpit"); // "cockpit" | "journal" | "radar" | "audit" | "execution"
   const [inspectedPair, setInspectedPair] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [ticks, setTicks] = useState({});
@@ -58,7 +61,7 @@ export default function AutonomousDashboard() {
       const target = params.get("section") || params.get("tab");
       if (target === "journal" || target === "history") {
         setSection("journal");
-      } else if (target === "radar" || target === "audit" || target === "cockpit") {
+      } else if (target === "radar" || target === "audit" || target === "cockpit" || target === "execution") {
         setSection(target);
       }
     }
@@ -309,7 +312,18 @@ export default function AutonomousDashboard() {
   const stagedTrades = data?.stagedTrades || [];
   const unifiedStagedSetups = useMemo(() => groupStagedTrades(stagedTrades), [stagedTrades]);
   const recentClosed = data?.recentClosed || [];
-  const rankedPairs = data?.leaderboard?.rankedPairs || [];
+  const rawRankedPairs = data?.leaderboard?.rankedPairs || [];
+  const portfolioUniverseSet = useMemo(
+    () => new Set((config?.portfolioUniverse?.length ? config.portfolioUniverse : ["XAUUSD", "SP500", "DJ30", "NAS100", "BTCUSD"]).map((s) => String(s).toUpperCase().replace(/\.I$/i, ""))),
+    [config?.portfolioUniverse]
+  );
+  const rankedPairs = useMemo(() => {
+    if (config?.strategyProfile !== "recommended_3asset") return rawRankedPairs;
+    const filtered = rawRankedPairs.filter((p) =>
+      portfolioUniverseSet.has(String(p?.canonicalSymbol || p?.symbol || "").toUpperCase().replace(/\.I$/i, ""))
+    );
+    return filtered.length > 0 ? filtered : rawRankedPairs;
+  }, [rawRankedPairs, config?.strategyProfile, portfolioUniverseSet]);
   const logs = data?.logs || [];
 
   // Live aggregate floating telemetry across all active positions
@@ -547,8 +561,10 @@ export default function AutonomousDashboard() {
               }
             >
               {unifiedStagedSetups.length > 0
-                ? `Lead: ${unifiedStagedSetups[0]?.symbol || "SMC"} (${unifiedStagedSetups[0]?.modelId || "A+"})`
-                : "Scanner loop active · Refreshes every 3m"}
+                ? `Lead: ${unifiedStagedSetups[0]?.symbol || "Portfolio"} (${unifiedStagedSetups[0]?.modelId || "A+"})`
+                : config?.strategyProfile === "recommended_3asset"
+                ? `Portfolio Fleet (${PORTFOLIO_MODEL_CARDS.filter((m) => isUiPortfolioModelEnabled(m, config)).length} active) · 5m scan`
+                : "Scanner loop active · Refreshes every 5m"}
             </div>
           </div>
         </div>
@@ -595,7 +611,7 @@ export default function AutonomousDashboard() {
                 border: "none",
                 cursor: "pointer",
                 background: section === "cockpit" ? "var(--accent)" : "transparent",
-                color: section === "cockpit" ? "#fff" : "var(--muted)",
+                color: section === "cockpit" ? "var(--text-inverse)" : "var(--muted)",
                 transition: "all 0.15s ease",
               }}
             >
@@ -606,8 +622,8 @@ export default function AutonomousDashboard() {
                     padding: "1px 6px",
                     borderRadius: 10,
                     fontSize: 10,
-                    background: section === "cockpit" ? "rgba(255, 255, 255, 0.25)" : "var(--accent)",
-                    color: "#fff",
+                    background: section === "cockpit" ? "rgba(15, 23, 42, 0.22)" : "var(--accent)",
+                    color: section === "cockpit" ? "var(--text-inverse)" : "var(--text-inverse)",
                     fontWeight: 800,
                   }}
                 >
@@ -633,7 +649,7 @@ export default function AutonomousDashboard() {
                 border: "none",
                 cursor: "pointer",
                 background: (section === "journal" || section === "history") ? "var(--accent)" : "transparent",
-                color: (section === "journal" || section === "history") ? "#fff" : "var(--muted)",
+                color: (section === "journal" || section === "history") ? "var(--text-inverse)" : "var(--muted)",
                 transition: "all 0.15s ease",
               }}
             >
@@ -657,7 +673,7 @@ export default function AutonomousDashboard() {
                 border: "none",
                 cursor: "pointer",
                 background: section === "radar" ? "var(--accent)" : "transparent",
-                color: section === "radar" ? "#fff" : "var(--muted)",
+                color: section === "radar" ? "var(--text-inverse)" : "var(--muted)",
                 transition: "all 0.15s ease",
               }}
             >
@@ -667,8 +683,8 @@ export default function AutonomousDashboard() {
                   padding: "1px 6px",
                   borderRadius: 10,
                   fontSize: 10,
-                  background: section === "radar" ? "rgba(255, 255, 255, 0.25)" : "rgba(255, 255, 255, 0.08)",
-                  color: section === "radar" ? "#fff" : "var(--muted)",
+                  background: section === "radar" ? "rgba(15, 23, 42, 0.18)" : "rgba(255, 255, 255, 0.08)",
+                  color: section === "radar" ? "var(--text-inverse)" : "var(--muted)",
                   fontWeight: 800,
                 }}
               >
@@ -693,7 +709,7 @@ export default function AutonomousDashboard() {
                 border: "none",
                 cursor: "pointer",
                 background: section === "audit" ? "var(--accent)" : "transparent",
-                color: section === "audit" ? "#fff" : "var(--muted)",
+                color: section === "audit" ? "var(--text-inverse)" : "var(--muted)",
                 transition: "all 0.15s ease",
               }}
             >
@@ -704,14 +720,40 @@ export default function AutonomousDashboard() {
                     padding: "1px 6px",
                     borderRadius: 10,
                     fontSize: 10,
-                    background: section === "audit" ? "rgba(255, 255, 255, 0.25)" : "rgba(255, 255, 255, 0.08)",
-                    color: section === "audit" ? "#fff" : "var(--muted)",
+                    background: section === "audit" ? "rgba(15, 23, 42, 0.18)" : "rgba(255, 255, 255, 0.08)",
+                    color: section === "audit" ? "var(--text-inverse)" : "var(--muted)",
                     fontWeight: 800,
                   }}
                 >
                   {logs.length}
                 </span>
               )}
+            </button>
+
+            {/* Tab 5: Multi-Account Execution Hub */}
+            <button
+              onClick={() => handleSelectSection("execution")}
+              title="Multi-Account Execution Bridge (MT5 EA & NT8)"
+              aria-label="Execution Bridge"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 5,
+                padding: "8px 12px",
+                borderRadius: 7,
+                fontSize: 12,
+                fontWeight: 700,
+                border: "none",
+                cursor: "pointer",
+                background: section === "execution" ? "var(--accent)" : "transparent",
+                color: section === "execution" ? "var(--text-inverse)" : "var(--muted)",
+                transition: "all 0.15s ease",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <Server size={15} />
+              <span>Execution</span>
             </button>
           </div>
 
@@ -745,6 +787,7 @@ export default function AutonomousDashboard() {
               onCloseTrade={handleCloseActiveTrade}
               ticks={ticks}
               pendingAction={pendingAction}
+              strategyProfile={config?.strategyProfile}
             />
 
             {/* Staged Opportunities Cards */}
@@ -754,6 +797,7 @@ export default function AutonomousDashboard() {
               onDismissTrade={handleDismissTrade}
               onModifyTrade={handleModifyTradeTarget}
               executionMode={config.executionMode}
+              strategyProfile={config?.strategyProfile}
               ticks={ticks}
               pendingAction={pendingAction}
             />
@@ -799,6 +843,13 @@ export default function AutonomousDashboard() {
                 (a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time)
               )}
             />
+          </div>
+        )}
+
+        {/* SECTION 5: MULTI-ACCOUNT EXECUTION HUB */}
+        {section === "execution" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <ExecutionHub />
           </div>
         )}
 

@@ -22,7 +22,7 @@ function pass(msg) {
 console.log("--- 1. Testing Unconditional allowedToLong / allowedToShort Veto ---");
 
 const mockBrainFreightTrainLong = {
-  action: "WAIT_FOR_15M_TRIGGER",
+  action: "STAND_ASIDE",
   verdict: "BULLISH_PULLBACK_DEFENDED",
   macroCompass: "BULLISH",
   macroDir: 1,
@@ -33,22 +33,32 @@ const mockBrainFreightTrainLong = {
     DAY: {
       gatekeeper: {
         vetoActive: true,
-        triggerStatus: "WAIT_SHIFT",
+        triggerStatus: "BLOCKED",
         vetoReason: "15M adverse freight train velocity detected (12.88x impulse speed). Awaiting structural deceleration or MSS."
       }
     }
   }
 };
 
-// Turtle soup (limit order / reversal model)
+const trapEvidenceBuy = {
+  formationTime: Date.parse("2026-10-06T14:00:00Z") / 1000,
+  retailZone: { type: "EQL", price: 208.900 },
+  retailConfirmation: { type: "BOUNCE", time: Date.parse("2026-10-06T13:30:00Z") / 1000 },
+  retailStopsPrice: 209.300,
+  sweepExtreme: 208.700,
+  displacement: { valid: true, atr10: 0.10 },
+};
+
+// Retail Trap Inducement (long reversal model)
 const turtleSoupCandidate = {
-  modelId: "turtle_soup",
-  id: "turtle_soup",
+  modelId: "retail_trap_inducement",
+  id: "retail_trap_inducement",
   entry: 208.936,
   sl: 208.630,
   tp: 209.786,
   targetRR: 2.7,
-  targets: [{ price: 209.786, side: 1 }]
+  targets: [{ price: 209.786, side: 1 }],
+  evidence: trapEvidenceBuy,
 };
 
 const resultTurtleSoup = evaluateExecutionVetoes({
@@ -58,26 +68,27 @@ const resultTurtleSoup = evaluateExecutionVetoes({
   sl: 208.630,
   brain: mockBrainFreightTrainLong,
   frames: { D1: [{}], H4: [{}], H1: [{}], M15: [{}], M5: [{}] },
-  config: { scenario: SCENARIOS.DAY, candidate: turtleSoupCandidate },
-  now: new Date()
+  config: { scenario: SCENARIOS.DAY, candidate: turtleSoupCandidate, now: Date.parse("2026-10-06T14:30:00Z") },
+  now: new Date("2026-10-06T14:30:00Z")
 });
 
-assert.strictEqual(resultTurtleSoup.permitted, false, "Turtle Soup must be strictly vetoed when allowedToLong is false");
+assert.strictEqual(resultTurtleSoup.permitted, false, "Retail Trap Inducement must be strictly vetoed when allowedToLong is false");
 const hasBrainVetoTS = resultTurtleSoup.vetoes.some(v => v.code === "BRAIN_NOT_PERMITTED");
-assert.strictEqual(hasBrainVetoTS, true, "Must include BRAIN_NOT_PERMITTED veto for Turtle Soup");
+assert.strictEqual(hasBrainVetoTS, true, "Must include BRAIN_NOT_PERMITTED veto for Retail Trap Inducement");
 const hasGatekeeperVetoTS = resultTurtleSoup.vetoes.some(v => v.code === "LTF_GATEKEEPER");
-assert.strictEqual(hasGatekeeperVetoTS, true, "Must include LTF_GATEKEEPER veto for WAIT_SHIFT adverse velocity");
-pass("Turtle Soup limit order strictly vetoed with BRAIN_NOT_PERMITTED and LTF_GATEKEEPER");
+assert.strictEqual(hasGatekeeperVetoTS, true, "Must include LTF_GATEKEEPER veto when triggerStatus is BLOCKED");
+pass("Retail Trap Inducement limit order strictly vetoed with BRAIN_NOT_PERMITTED and LTF_GATEKEEPER");
 
-// PO3 Daily Cycle (limit order)
+// Retail Trap Breakout Fakeout (limit order)
 const po3Candidate = {
-  modelId: "po3_daily_cycle",
-  id: "po3_daily_cycle",
+  modelId: "retail_trap_breakout",
+  id: "retail_trap_breakout",
   entry: 208.936,
   sl: 208.630,
   tp: 209.786,
   targetRR: 2.7,
-  targets: [{ price: 209.786, side: 1 }]
+  targets: [{ price: 209.786, side: 1 }],
+  evidence: trapEvidenceBuy,
 };
 
 const resultPo3 = evaluateExecutionVetoes({
@@ -87,13 +98,13 @@ const resultPo3 = evaluateExecutionVetoes({
   sl: 208.630,
   brain: mockBrainFreightTrainLong,
   frames: { D1: [{}], H4: [{}], H1: [{}], M15: [{}], M5: [{}] },
-  config: { scenario: SCENARIOS.DAY, candidate: po3Candidate },
-  now: new Date()
+  config: { scenario: SCENARIOS.DAY, candidate: po3Candidate, now: Date.parse("2026-10-06T14:30:00Z") },
+  now: new Date("2026-10-06T14:30:00Z")
 });
 
-assert.strictEqual(resultPo3.permitted, false, "PO3 Daily Cycle must be strictly vetoed when allowedToLong is false");
-assert.strictEqual(resultPo3.vetoes.some(v => v.code === "BRAIN_NOT_PERMITTED"), true, "Must include BRAIN_NOT_PERMITTED veto for PO3");
-pass("PO3 Daily Cycle limit order strictly vetoed with BRAIN_NOT_PERMITTED");
+assert.strictEqual(resultPo3.permitted, false, "Breakout Trap must be strictly vetoed when allowedToLong is false");
+assert.strictEqual(resultPo3.vetoes.some(v => v.code === "BRAIN_NOT_PERMITTED"), true, "Must include BRAIN_NOT_PERMITTED veto for Breakout Trap");
+pass("Retail Trap Breakout limit order strictly vetoed with BRAIN_NOT_PERMITTED");
 
 // ---------------------------------------------------------------------------
 // TEST 2: Symmetrical Short Direction Veto (allowedToShort === false)
@@ -101,7 +112,7 @@ pass("PO3 Daily Cycle limit order strictly vetoed with BRAIN_NOT_PERMITTED");
 console.log("\n--- 2. Testing Symmetrical allowedToShort === false Veto ---");
 
 const mockBrainFreightTrainShort = {
-  action: "WAIT_FOR_15M_TRIGGER",
+  action: "STAND_ASIDE",
   verdict: "BEARISH_PULLBACK_DEFENDED",
   macroCompass: "BEARISH",
   macroDir: -1,
@@ -112,7 +123,7 @@ const mockBrainFreightTrainShort = {
     DAY: {
       gatekeeper: {
         vetoActive: true,
-        triggerStatus: "WAIT_SHIFT",
+        triggerStatus: "BLOCKED",
         vetoReason: "15M adverse freight train velocity detected (10.5x impulse speed)."
       }
     }
@@ -120,13 +131,21 @@ const mockBrainFreightTrainShort = {
 };
 
 const shortCandidate = {
-  modelId: "turtle_soup",
-  id: "turtle_soup",
+  modelId: "retail_trap_inducement",
+  id: "retail_trap_inducement",
   entry: 1.1000,
   sl: 1.1030,
   tp: 1.0920,
   targetRR: 2.6,
-  targets: [{ price: 1.0920, side: -1 }]
+  targets: [{ price: 1.0920, side: -1 }],
+  evidence: {
+    formationTime: Date.parse("2026-10-06T14:00:00Z") / 1000,
+    retailZone: { type: "EQH", price: 1.1005 },
+    retailConfirmation: { type: "BOUNCE", time: Date.parse("2026-10-06T13:30:00Z") / 1000 },
+    retailStopsPrice: 1.0965,
+    sweepExtreme: 1.1025,
+    displacement: { valid: true, atr10: 0.0010 },
+  },
 };
 
 const resultShort = evaluateExecutionVetoes({
@@ -136,8 +155,8 @@ const resultShort = evaluateExecutionVetoes({
   sl: 1.1030,
   brain: mockBrainFreightTrainShort,
   frames: { D1: [{}], H4: [{}], H1: [{}], M15: [{}], M5: [{}] },
-  config: { scenario: SCENARIOS.DAY, candidate: shortCandidate },
-  now: new Date()
+  config: { scenario: SCENARIOS.DAY, candidate: shortCandidate, now: Date.parse("2026-10-06T14:30:00Z") },
+  now: new Date("2026-10-06T14:30:00Z")
 });
 
 assert.strictEqual(resultShort.permitted, false, "Short must be strictly vetoed when allowedToShort is false");
@@ -247,7 +266,7 @@ const preEntryCheck = await validatePreEntrySetup({
     entryPrice: 208.936,
     slPrice: 208.630,
     tpPrice: 209.786,
-    modelId: "turtle_soup",
+    modelId: "retail_trap_inducement",
     brain: mockBrainFreightTrainLong
   },
   frames: { M15: Array.from({ length: 30 }, (_, i) => ({ open: 209, high: 209.2, low: 208.8, close: 209.1 })) },

@@ -20,6 +20,7 @@ import ChartSettingsModal from "./ChartSettingsModal";
 import CorrelatedPairsModal from "./CorrelatedPairsModal";
 import CurrencyStrengthMeter from "./CurrencyStrengthMeter";
 import AutonomousLiveHUD from "./autonomous/AutonomousLiveHUD";
+import MultiAccountPanel from "./terminal/MultiAccountPanel";
 import LoopController from "./LoopController";
 import { useChartSettings } from "../lib/chartSettings";
 import { LAYOUT_CONFIG } from "../lib/layouts";
@@ -93,6 +94,8 @@ export default function Dashboard() {
   const [isDragging, setIsDragging] = useState(false);
   const [syncOpts, setSyncOpts] = useState({ symbol: false, tf: false, time: false, crosshair: false });
   const [watchlistOpen, setWatchlistOpen] = useState(true);
+  const [rightPanelMode, setRightPanelMode] = useState("watchlist"); // "watchlist" | "risk"
+  const [mobileRiskOpen, setMobileRiskOpen] = useState(false);
   const [symbolFlags, setSymbolFlags] = useState({}); // { symbol: "red" | "blue" | "green" | "yellow" }
   const [indicators, setIndicators] = useState({ biasEngine: true, autoTrades: true, stagedTrades: true, radarTrades: true }); // { patternId: bool } — ƒx pattern toggles
   
@@ -1105,6 +1108,9 @@ export default function Dashboard() {
           loadAutonomousTrades();
         }
         if (msg.type === "autonomous_changed") loadAutonomousTrades();
+        if (msg.type === "execution_update" && typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("ts_execution_update", { detail: msg }));
+        }
         if (msg.type === "alert_triggered") {
           loadAlerts();
           
@@ -1845,6 +1851,20 @@ export default function Dashboard() {
         autonomousTrades={autonomousTrades}
         radarPairs={radarPairs}
         ticks={ticks}
+        rightPanelMode={rightPanelMode}
+        onToggleRiskPanel={() => {
+          const isMob = typeof window !== "undefined" && window.innerWidth <= 768;
+          if (isMob) {
+            setMobileRiskOpen((v) => !v);
+            return;
+          }
+          if (!watchlistOpen) {
+            setWatchlistOpen(true);
+            setRightPanelMode("risk");
+          } else {
+            setRightPanelMode((m) => (m === "risk" ? "watchlist" : "risk"));
+          }
+        }}
       />
       <div className="layout-row" style={{position: "relative"}}>
         {activeNotesSymbol && (
@@ -2053,38 +2073,108 @@ export default function Dashboard() {
           return pipWindow ? createPortal(gridNode, pipWindow.document.body) : gridNode;
         })()}
         {watchlistOpen && (
-          <aside className="sidebar">
+          <aside className={`sidebar ${rightPanelMode === "risk" ? "sidebar-risk" : ""}`}>
             <div id="mobile-drawing-portal"></div>
-            <Watchlist
-              watchlists={watchlists}
-              activeListId={activeListId}
-              setActiveListId={handleWatchlistChange}
-              symbol={symbol}
-              setSymbol={changeSymbol}
-              ticks={ticks}
-              alerts={alerts}
-              onCreate={createWatchlist}
-              onRename={renameWatchlist}
-              onDelete={deleteWatchlist}
-              onAddSymbol={() => setPalette({ type: "symbol", mode: "add", query: "" })}
-              onRemoveSymbol={removeSymbolFromList}
-              onReorder={reorderWatchlist}
-              symbolFlags={symbolFlags}
-              setSymbolFlags={setSymbolFlags}
-              onNavUp={layout !== "1" ? handleNavUp : null}
-              onNavDown={layout !== "1" ? handleNavDown : null}
-              onGridify={handleGridify}
-              onDoubleJump={handleDoubleJump}
-              biasData={biasData}
-              onSelectAutoList={() => {
-                if (layout !== "1") {
-                  setLayout("1");
-                  setPanes((prev) => [prev.find((p) => p.id === activePaneId) || prev[0]]);
-                  setGridFractions({ col: 50, row: 50 });
-                }
+
+            {/* Compact Right-Sidebar Switcher: Watchlist vs Risk & Exec Terminal (Desktop) */}
+            <div
+              className="hide-on-mobile"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                borderBottom: "1px solid var(--border)",
+                background: "#0B0E14",
+                flexShrink: 0,
               }}
-            />
+            >
+              <button
+                type="button"
+                onClick={() => setRightPanelMode("watchlist")}
+                style={{
+                  padding: "6px 4px",
+                  fontSize: 10,
+                  fontWeight: 800,
+                  border: "none",
+                  borderBottom: rightPanelMode === "watchlist" ? "2px solid var(--accent)" : "2px solid transparent",
+                  background: rightPanelMode === "watchlist" ? "rgba(255,255,255,0.04)" : "transparent",
+                  color: rightPanelMode === "watchlist" ? "#F1F5F9" : "#62758F",
+                  cursor: "pointer",
+                  fontFamily: "var(--mono, monospace)",
+                }}
+              >
+                WATCHLIST
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightPanelMode("risk")}
+                style={{
+                  padding: "6px 4px",
+                  fontSize: 10,
+                  fontWeight: 800,
+                  border: "none",
+                  borderBottom: rightPanelMode === "risk" ? "2px solid #00F090" : "2px solid transparent",
+                  background: rightPanelMode === "risk" ? "rgba(0,240,144,0.08)" : "transparent",
+                  color: rightPanelMode === "risk" ? "#00F090" : "#62758F",
+                  cursor: "pointer",
+                  fontFamily: "var(--mono, monospace)",
+                }}
+              >
+                RISK &amp; POS
+              </button>
+            </div>
+
+            {rightPanelMode === "risk" ? (
+              <div className="risk-desktop-only" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                <MultiAccountPanel symbol={symbol} tick={ticks[symbol]} />
+              </div>
+            ) : null}
+
+            <div
+              className={rightPanelMode === "risk" ? "watchlist-hidden-on-desktop-risk" : ""}
+              style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
+            >
+              <Watchlist
+                watchlists={watchlists}
+                activeListId={activeListId}
+                setActiveListId={handleWatchlistChange}
+                symbol={symbol}
+                setSymbol={changeSymbol}
+                ticks={ticks}
+                alerts={alerts}
+                onCreate={createWatchlist}
+                onRename={renameWatchlist}
+                onDelete={deleteWatchlist}
+                onAddSymbol={() => setPalette({ type: "symbol", mode: "add", query: "" })}
+                onRemoveSymbol={removeSymbolFromList}
+                onReorder={reorderWatchlist}
+                symbolFlags={symbolFlags}
+                setSymbolFlags={setSymbolFlags}
+                onNavUp={layout !== "1" ? handleNavUp : null}
+                onNavDown={layout !== "1" ? handleNavDown : null}
+                onGridify={handleGridify}
+                onDoubleJump={handleDoubleJump}
+                biasData={biasData}
+                onSelectAutoList={() => {
+                  if (layout !== "1") {
+                    setLayout("1");
+                    setPanes((prev) => [prev.find((p) => p.id === activePaneId) || prev[0]]);
+                    setGridFractions({ col: 50, row: 50 });
+                  }
+                }}
+              />
+            </div>
           </aside>
+        )}
+
+        {/* Mobile Full-Screen Slide-Up Drawer for Multi-Account Risk & Positions */}
+        {mobileRiskOpen && (
+          <div className="risk-mobile-drawer mobile-open">
+            <MultiAccountPanel
+              symbol={symbol}
+              tick={ticks[symbol]}
+              onCloseMobile={() => setMobileRiskOpen(false)}
+            />
+          </div>
         )}
       </div>
 

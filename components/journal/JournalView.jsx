@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import JournalDrawerModal from "./JournalDrawerModal";
 import { useChartSettings } from "../../lib/chartSettings";
+import { classifyJournalOutcome } from "../../lib/journal/outcome";
 
 // Register AG Grid Community modules (required for AG Grid v33+)
 ModuleRegistry.registerModules([AllCommunityModule]);
@@ -633,18 +634,8 @@ export default function JournalView() {
         if (!selectedModels.includes("prop_firm_safe")) return false;
       }
 
-      // 3. Outcome multi-select filter (treats BE protection or ±0.30R as BREAKEVEN)
-      const ar = Number(t.actualR ?? t.realizedR ?? 0);
-      let effOutcome = t.outcome || "OPEN";
-      if (effOutcome !== "OPEN") {
-        if (t.isBreakeven || t.status === "closed_be" || t.outcome === "BREAKEVEN" || (ar >= -0.30 && ar <= 0.30)) {
-          effOutcome = "BREAKEVEN";
-        } else if (ar > 0.25 || t.status === "closed_tp") {
-          effOutcome = "WIN";
-        } else {
-          effOutcome = "LOSS";
-        }
-      }
+      // 3. Outcome multi-select filter (uses canonical outcome classifier)
+      const effOutcome = classifyJournalOutcome(t);
       if (selectedOutcomes.length > 0 && !selectedOutcomes.includes(effOutcome)) return false;
 
       // 4. Horizon multi-select filter
@@ -686,14 +677,17 @@ export default function JournalView() {
     quickSearch,
   ]);
 
-  // Dynamic Sheet-Scoped KPIs (Properly excluding BE trades from Win Rate)
+  // Dynamic Sheet-Scoped KPIs (Properly excluding true BE trades from Win Rate)
   const scopedKpis = useMemo(() => {
-    const list = filteredTrades.filter((t) => t.outcome !== "CANCELLED");
-    const closed = list.filter((t) => ["WIN", "LOSS", "BREAKEVEN"].includes(t.outcome));
-    const wins = closed.filter((t) => t.outcome === "WIN");
-    const losses = closed.filter((t) => t.outcome === "LOSS");
-    const be = closed.filter((t) => t.outcome === "BREAKEVEN");
-    const open = list.filter((t) => t.outcome === "OPEN");
+    const withOutcome = filteredTrades
+      .map((t) => ({ ...t, _effOutcome: classifyJournalOutcome(t) }))
+      .filter((t) => t._effOutcome !== "CANCELLED" && t._effOutcome !== "STAGED");
+    const closed = withOutcome.filter((t) => ["WIN", "LOSS", "BREAKEVEN"].includes(t._effOutcome));
+    const wins = closed.filter((t) => t._effOutcome === "WIN");
+    const losses = closed.filter((t) => t._effOutcome === "LOSS");
+    const be = closed.filter((t) => t._effOutcome === "BREAKEVEN");
+    const open = withOutcome.filter((t) => t._effOutcome === "OPEN");
+    const list = withOutcome;
 
     // Institutional Win Rate: Wins / (Wins + Losses) * 100 — excluding BE!
     const decisiveCount = wins.length + losses.length;
@@ -766,17 +760,7 @@ export default function JournalView() {
         width: 130,
         filter: "agTextColumnFilter",
         cellRenderer: (params) => {
-          const ar = Number(params.data?.actualR ?? params.data?.realizedR ?? 0);
-          let out = params.value || params.data?.outcome || "OPEN";
-          if (out !== "CANCELLED" && out !== "OPEN") {
-            if (params.data?.isBreakeven || params.data?.status === "closed_be" || params.data?.outcome === "BREAKEVEN" || (ar >= -0.30 && ar <= 0.30)) {
-              out = "BREAKEVEN";
-            } else if (ar > 0.25 || params.data?.status === "closed_tp") {
-              out = "WIN";
-            } else {
-              out = "LOSS";
-            }
-          }
+          const out = classifyJournalOutcome(params.data);
 
           let bg = "rgba(255, 255, 255, 0.08)";
           let col = "var(--fg)";
@@ -822,15 +806,18 @@ export default function JournalView() {
         filter: "agNumberColumnFilter",
         cellStyle: (params) => {
           const v = Number(params.value);
-          const isBE = params.data?.isBreakeven || params.data?.status === "closed_be" || params.data?.outcome === "BREAKEVEN" || (v >= -0.30 && v <= 0.30);
-          if (isBE) return { color: "var(--muted)", fontWeight: "700", fontFamily: "monospace" };
-          if (v > 0.25) return { color: "var(--green)", fontWeight: "800", fontFamily: "monospace", backgroundColor: "rgba(38, 166, 154, 0.08)" };
+          const out = classifyJournalOutcome(params.data);
+          if (out === "BREAKEVEN") return { color: "var(--muted)", fontWeight: "700", fontFamily: "monospace" };
+          if (out === "WIN" || v > 0.25) return { color: "var(--green)", fontWeight: "800", fontFamily: "monospace", backgroundColor: "rgba(38, 166, 154, 0.08)" };
           return { color: "var(--red)", fontWeight: "800", fontFamily: "monospace", backgroundColor: "rgba(239, 83, 80, 0.08)" };
         },
         valueFormatter: (params) => {
           const v = Number(params.value);
-          const isBE = params.data?.isBreakeven || params.data?.status === "closed_be" || params.data?.outcome === "BREAKEVEN" || (v >= -0.30 && v <= 0.30);
-          if (isBE) return "0.00 AR (BE)";
+          const out = classifyJournalOutcome(params.data);
+          if (out === "BREAKEVEN") {
+            if (!Number.isFinite(v) || Math.abs(v) <= 0.25) return "0.00 AR (BE)";
+            return v > 0 ? `+${v.toFixed(2)} AR (BE)` : `${v.toFixed(2)} AR (BE)`;
+          }
           if (!Number.isFinite(v)) return "-";
           return v > 0 ? `+${v.toFixed(2)} AR` : `${v.toFixed(2)} AR`;
         },
@@ -1807,19 +1794,9 @@ export default function JournalView() {
                     const ir = Number(t.idealR ?? t.targetRR ?? 0);
                     const pnl = Number(t.realizedPnlUsd ?? 0);
 
-                    // Classify outcome (explicit BREAKEVEN, status closed_be, or ±0.30R treated strictly as BREAKEVEN)
-                    let out = t.outcome || "OPEN";
-                    if (out !== "CANCELLED" && out !== "OPEN") {
-                      if (t.isBreakeven || t.status === "closed_be" || t.outcome === "BREAKEVEN" || (ar >= -0.30 && ar <= 0.30)) {
-                        out = "BREAKEVEN";
-                      } else if (ar > 0.25 || t.status === "closed_tp") {
-                        out = "WIN";
-                      } else {
-                        out = "LOSS";
-                      }
-                    }
-
-                    const isBE = out === "BREAKEVEN" || t.isBreakeven || t.status === "closed_be" || (ar >= -0.30 && ar <= 0.30);
+                    // Classify outcome via canonical classifier
+                    const out = classifyJournalOutcome(t);
+                    const isBE = out === "BREAKEVEN";
 
                     return (
                       <tr
@@ -1876,7 +1853,11 @@ export default function JournalView() {
                               borderRadius: 4,
                             }}
                           >
-                            {isBE ? "0.00 AR (BE)" : ar > 0 ? `+${ar.toFixed(2)} AR` : `${ar.toFixed(2)} AR`}
+                            {isBE
+                              ? (Math.abs(ar) <= 0.25 ? "0.00 AR (BE)" : `${ar > 0 ? `+${ar.toFixed(2)}` : ar.toFixed(2)} AR (BE)`)
+                              : ar > 0
+                              ? `+${ar.toFixed(2)} AR`
+                              : `${ar.toFixed(2)} AR`}
                           </span>
                         </td>
                         <td style={{ padding: "10px 14px", whiteSpace: "nowrap" }}>

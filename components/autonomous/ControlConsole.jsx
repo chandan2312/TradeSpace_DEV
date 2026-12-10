@@ -21,6 +21,7 @@ import {
   Zap,
 } from "lucide-react";
 import BrokerSymbolMapping from "../BrokerSymbolMapping";
+import { isUiPortfolioModelEnabled, PORTFOLIO_MODEL_CARDS } from "./modelMeta.js";
 
 const grid = {
   display: "grid",
@@ -106,35 +107,17 @@ export const CONFIGURABLE_SLOTS = [
 ];
 
 export const DEFAULT_MODEL_THRESHOLDS = {
-  ict_2022: { minConviction: 70, minConfluence: 70, minRR: 1.8, requireSmt: false },
-  turtle_soup: { minConviction: 58, minConfluence: 70, minRR: 2.2, requireSmt: false },
-  breaker_block: { minConviction: 65, minConfluence: 70, minRR: 1.8, requireSmt: false },
-  ote_continuation: { minConviction: 75, minConfluence: 65, minRR: 2.0, requireSmt: false },
-  silver_bullet: { minConviction: 62, minConfluence: 65, minRR: 1.5, requireSmt: false },
-  displacement_breakout: { minConviction: 78, minConfluence: 70, minRR: 2.0, requireSmt: false },
-  judas_swing: { minConviction: 60, minConfluence: 65, minRR: 1.8, requireSmt: false },
-  ny_judas_drive: { minConviction: 60, minConfluence: 65, minRR: 1.8, requireSmt: false },
-  pdh_pdl_trap: { minConviction: 60, minConfluence: 65, minRR: 1.8, requireSmt: false },
-  smt_divergence_sweep: { minConviction: 60, minConfluence: 70, minRR: 2.0, requireSmt: true },
-  fvg_rejection: { minConviction: 65, minConfluence: 65, minRR: 2.0, requireSmt: false },
-  po3_daily_cycle: { minConviction: 60, minConfluence: 65, minRR: 2.0, requireSmt: false },
-  ifvg_reclaim: { minConviction: 60, minConfluence: 65, minRR: 1.0, requireSmt: false },
+  retail_trap_inducement: { minConviction: 55, minConfluence: 55, minRR: 1.8, requireSmt: false },
+  retail_trap_trendline: { minConviction: 55, minConfluence: 55, minRR: 1.8, requireSmt: false },
+  retail_trap_breakout: { minConviction: 55, minConfluence: 55, minRR: 1.8, requireSmt: false },
+  retail_trap_shallow_pda: { minConviction: 55, minConfluence: 55, minRR: 1.8, requireSmt: false },
 };
 
 export const FALLBACK_ENTRY_MODELS = [
-  { id: "ict_2022", name: "ICT 2022 Mentorship Model", badge: "2022 Mentorship", description: "Sweep → displaced MSS → associated eligible virgin FVG → CE limit." },
-  { id: "turtle_soup", name: "Turtle Soup Liquidity Raid", badge: "Turtle Soup", description: "Major external raid of 3–15 symbol units → rejection → reclaim within two bars." },
-  { id: "breaker_block", name: "Breaker Block & Mitigation Retest", badge: "Breaker Block", description: "Failed opposing OB → raid/displaced structure failure → retest of the breaker." },
-  { id: "ote_continuation", name: "OTE Trend Expansion", badge: "OTE Sweetspot", description: "Aligned impulse → .618–.786 retracement with an embedded valid FVG/OB." },
-  { id: "silver_bullet", name: "ICT Silver Bullet Window", badge: "Silver Bullet", description: "London 10–11 or NY 17–18 EET only; in-window displacement and opposing unconsumed session target." },
-  { id: "displacement_breakout", name: "Displacement Momentum Breakout (Deprecated)", badge: "Momentum Breakout", description: "Disabled: Retail momentum chase that buys tops and sells bottoms." },
-  { id: "judas_swing", name: "Macro-Aligned Asian Judas Drive", badge: "Asian Judas", description: "Frankfurt & London Open (08:00-13:00 EET) Asian Range false sweep with 15M displacement MSS reversal back into HTF macro trend direction." },
-  { id: "ny_judas_drive", name: "Macro-Aligned New York Judas Drive", badge: "NY Judas", description: "New York AM Open (15:30-18:30 EET) London Range false sweep with 15M displacement MSS reversal back into HTF macro trend direction." },
-  { id: "pdh_pdl_trap", name: "Previous Day High/Low Breakout Trap", badge: "PDH/PDL Trap (Grade B)", description: "Grade B Secondary Model: London/NY false sweep of Previous Day High/Low with 15M displacement MSS reversal targeting opposing daily boundary." },
-  { id: "smt_divergence_sweep", name: "SMT Intermarket Sweep", badge: "SMT Divergence", description: "Liquidity extreme raid accompanied by contemporaneous non-confirmation divergence from correlated benchmark partner." },
-  { id: "fvg_rejection", name: "Virgin FVG Volume Imbalance Rejection (Deprecated)", badge: "FVG Rejection", description: "Disabled: Momentum chase that buys tops / sells drops without structural discount or liquidity sweep." },
-  { id: "po3_daily_cycle", name: "Power of 3 Daily Cycle", badge: "PO3 Cycle", description: "NY Midnight / Daily Open manipulation into discount/premium followed by 15M displacement reclaim." },
-  { id: "ifvg_reclaim", name: "Inversion FVG Reclaim", badge: "iFVG Reclaim", description: "Displaced invalidation of opposing FVG in macro trend direction with retest limit." },
+  { id: "retail_trap_inducement", name: "Retail Trap: S/R & EQH/EQL Sweep", badge: "S/R Trap", description: "M5/M15 EQH/EQL bait → retail pin bounce confirmation → counter-displacement FVG proximal limit targeting retail stops (55% TP1 + BE, 25% TP2) + HTF DOL runner (20%)." },
+  { id: "retail_trap_trendline", name: "Retail Trap: Trendline Liquidity", badge: "Trendline Trap", description: "Macro-aligned causal 3+ touch retail trendline bounce (non-Asian) → confirmation stops → counter-displacement FVG proximal limit (55% TP1 + BE, 25% TP2) + HTF DOL runner (20%)." },
+  { id: "retail_trap_breakout", name: "Retail Trap: Breakout & Session Fakeout", badge: "Breakout Trap", description: "Decisive retail breakout close beyond EQH/EQL → violent counter-displacement snap-back inside range → FVG proximal limit (55% TP1 + BE, 25% TP2) + HTF DOL runner (20%)." },
+  { id: "retail_trap_shallow_pda", name: "Retail Trap: Shallow FVG Inducement", badge: "Inducement Trap", description: "Retail enters a shallow trigger-TF FVG ahead of untouched HTF POI or counter to D1/H4+H1 flow → counter-displacement FVG proximal limit (55% TP1 + BE, 25% TP2) + opposing HTF draw (20%)." },
 ];
 
 export const CATEGORY_PROFILE_KEYS = new Set([
@@ -192,6 +175,13 @@ export default memo(function ControlConsole({
 
   const [form, setForm] = useState(() => ({
     executionMode: config.executionMode ?? "paper",
+    strategyProfile: config.strategyProfile ?? "recommended_3asset",
+    portfolioUniverse: Array.isArray(config.portfolioUniverse) && config.portfolioUniverse.length > 0
+      ? config.portfolioUniverse
+      : ["XAUUSD", "BTCUSD", "NAS100"],
+    portfolioModels: Object.fromEntries(
+      PORTFOLIO_MODEL_CARDS.map((m) => [m.id, isUiPortfolioModelEnabled(m, config)])
+    ),
     scanIntervalMinutes: config.scanIntervalMinutes ?? (config.fastScheduleConfig?.fastIntervalMinutes ?? 5),
     liveTrading: config.liveTrading ?? false,
     horizonMode: config.horizonMode ?? "adaptive",
@@ -221,7 +211,9 @@ export default memo(function ControlConsole({
     requireSmtConfirm: config.requireSmtConfirm ?? false,
     enforceSymbolSessions: config.enforceSymbolSessions ?? true,
     telegram: config.telegram ?? true,
-    enabledModels: { ...(config.enabledModels || {}) },
+    enabledModels: Object.fromEntries(
+      Object.keys(DEFAULT_MODEL_THRESHOLDS).map((id) => [id, config.enabledModels?.[id] !== false])
+    ),
     modelThresholds: (() => {
       const merged = {};
       for (const [id, def] of Object.entries(DEFAULT_MODEL_THRESHOLDS)) {
@@ -229,11 +221,6 @@ export default memo(function ControlConsole({
           ...def,
           ...(config.modelThresholds?.[id] || {}),
         };
-      }
-      if (config.modelThresholds) {
-        for (const [id, custom] of Object.entries(config.modelThresholds)) {
-          if (!merged[id]) merged[id] = { ...custom };
-        }
       }
       return merged;
     })(),
@@ -775,8 +762,14 @@ export default memo(function ControlConsole({
           {TABS.map((tab) => {
             const active = activeTab === tab.id;
             const Icon = tab.icon;
+            const activePortfolioCount = Object.values(form.portfolioModels || {}).filter(Boolean).length;
+            const activeRtCount = Object.values(form.enabledModels || {}).filter(Boolean).length;
             const enabledModelCount = tab.id === "models"
-              ? Object.values(form.enabledModels || {}).filter(Boolean).length
+              ? (form.strategyProfile === "retail_trap"
+                ? activeRtCount
+                : form.strategyProfile === "combined"
+                ? (activePortfolioCount + activeRtCount)
+                : activePortfolioCount)
               : null;
 
             return (
@@ -876,6 +869,18 @@ export default memo(function ControlConsole({
                         <option value="paper">Paper simulation</option>
                         <option value="copilot">Copilot approval</option>
                         <option value="auto">Autonomous execution</option>
+                      </select>
+                    </label>
+                    <label style={{ color: "var(--muted)", fontSize: 11 }}>
+                      Strategy Engine Profile
+                      <select
+                        style={{ ...inputStyle, marginTop: 4, fontWeight: 600, color: "var(--fg)" }}
+                        value={form.strategyProfile || "recommended_3asset"}
+                        onChange={(event) => change("strategyProfile", event.target.value)}
+                      >
+                        <option value="recommended_3asset">Portfolio Fleet (Modern Adaptive V2 + XAU_5)</option>
+                        <option value="combined">Combined (Portfolio Fleet + Retail Trap)</option>
+                        <option value="retail_trap">Legacy Retail Trap Only (FVG / Inducement)</option>
                       </select>
                     </label>
                     <label style={{ color: "var(--muted)", fontSize: 11 }}>
@@ -1095,10 +1100,10 @@ export default memo(function ControlConsole({
                     <Activity size={14} /> Dual Execution Architecture (Default + Prop-Firm Safe)
                   </strong>
                   <div style={{ marginTop: 6 }}>
-                    • <strong>Default Leg (MG1)</strong>: At 50% TP distance, books 40% lot size &amp; moves SL to breakeven; 60% runner continues to full TP. (Swing setups exempt from 5R clamp).
+                    • <strong>Default Prop-Safe Ladder (MG1)</strong>: Retail Traps book 55% at TP1 (0.62R–0.68R) &amp; move SL to BE at +0.70R, 25% at TP2, and 20% runner to HTF DOL, with TradFi pre-weekend flatten (21:30 EET) &amp; Dec 20–Jan 2 holiday guard.
                   </div>
                   <div style={{ marginTop: 3 }}>
-                    • <strong>Option B Trade Management (MG2)</strong>: Relaxed Breakeven at +2.0R to give deep session re-tests breathing room without choking winners. Structural targets expand up to 5.0R for Judas models. Overnight CFD holding enabled.
+                    • <strong>Option B Trade Management (MG2)</strong>: Relaxed Breakeven at +2.0R to give deep session re-tests breathing room without choking winners. Structural targets expand up to 5.0R for extended reversals.
                   </div>
                   <div style={{ color: "var(--muted)", marginTop: 5, fontSize: 10 }}>
                     Every qualified setup executes both legs simultaneously on MT5 with institutional magic numbers and comments.
@@ -1110,11 +1115,109 @@ export default memo(function ControlConsole({
             {/* TAB 3: ENTRY MODELS & CALIBRATION */}
             {activeTab === "models" && (
               <div style={sectionStyle}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                {/* Recommended 3-Asset Multi-Timeframe Portfolio Fleet (XAUUSD v2 + BTCUSD v1 + Bidirectional NAS100) */}
+                <div
+                  style={{
+                    background: "rgba(56, 189, 248, 0.05)",
+                    border: "1px solid rgba(56, 189, 248, 0.25)",
+                    borderRadius: 10,
+                    padding: 12,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                    <div>
+                      <h3 style={{ fontSize: 13, fontWeight: 700, margin: 0, color: "var(--fg)", display: "flex", alignItems: "center", gap: 6 }}>
+                        <Target size={15} style={{ color: "var(--accent)" }} />
+                        Autonomous Portfolio Fleet ({PORTFOLIO_MODEL_CARDS.length} Models)
+                      </h3>
+                      <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                        Modern Adaptive V2 (M5 Intraday Prop · 0.70R BE / 1.0R Bracket) + XAU_5 (H1/M15 · 1.5/2.5/4.0R & 2.2R Bracket).
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        padding: "3px 8px",
+                        borderRadius: 6,
+                        background: form.strategyProfile !== "retail_trap" ? "rgba(16, 185, 129, 0.14)" : "rgba(255,255,255,0.06)",
+                        color: form.strategyProfile !== "retail_trap" ? "var(--green)" : "var(--muted)",
+                        border: `1px solid ${form.strategyProfile !== "retail_trap" ? "rgba(16, 185, 129, 0.35)" : "var(--border)"}`,
+                      }}
+                    >
+                      {form.strategyProfile === "recommended_3asset" ? "ACTIVE · PRIMARY" : form.strategyProfile === "combined" ? "ACTIVE · COMBINED" : "INACTIVE (RETAIL TRAP ONLY)"}
+                    </span>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 250px), 1fr))", gap: 8 }}>
+                    {PORTFOLIO_MODEL_CARDS.map((pm) => {
+                      const checked = isUiPortfolioModelEnabled(pm, form);
+                      return (
+                        <label
+                          key={pm.id}
+                          style={{
+                            display: "flex",
+                            alignItems: "flex-start",
+                            gap: 8,
+                            padding: 9,
+                            borderRadius: 8,
+                            cursor: "pointer",
+                            background: checked ? "rgba(15, 23, 42, 0.45)" : "var(--panel-2)",
+                            border: `1px solid ${checked ? pm.border : "var(--border)"}`,
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleGroup("portfolioModels", pm.id)}
+                            style={{ marginTop: 2 }}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                              <strong style={{ fontSize: 11, color: checked ? "var(--fg)" : "var(--muted)" }}>{pm.name}</strong>
+                              <span
+                                style={{
+                                  fontSize: 9,
+                                  fontWeight: 700,
+                                  padding: "1px 5px",
+                                  borderRadius: 4,
+                                  background: pm.bg,
+                                  color: pm.color,
+                                  border: `1px solid ${pm.border}`,
+                                }}
+                              >
+                                {pm.asset} · {pm.tf}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 3, lineHeight: 1.3 }}>
+                              {pm.hold} · {pm.description}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
                   <div>
-                    <h3 style={{ fontSize: 13, fontWeight: 700, margin: 0, color: "var(--fg)", display: "flex", alignItems: "center", gap: 6 }}>
+                    <h3 style={{ fontSize: 13, fontWeight: 700, margin: 0, color: "var(--fg)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <Target size={15} style={{ color: "var(--accent)" }} />
-                      Per-Model Specialized Conviction &amp; Confluence Calibration
+                      Legacy Retail Trap Calibration
+                      <span
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: 800,
+                          padding: "2px 7px",
+                          borderRadius: 4,
+                          fontFamily: "monospace",
+                          background: form.strategyProfile === "recommended_3asset" ? "rgba(255,255,255,0.06)" : "rgba(16, 185, 129, 0.14)",
+                          color: form.strategyProfile === "recommended_3asset" ? "var(--muted)" : "var(--green)",
+                          border: `1px solid ${form.strategyProfile === "recommended_3asset" ? "var(--border)" : "rgba(16, 185, 129, 0.35)"}`,
+                        }}
+                      >
+                        {form.strategyProfile === "recommended_3asset" ? "INACTIVE IN 3-ASSET FLEET" : "ACTIVE"}
+                      </span>
                     </h3>
                     <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
                       Customize specialized conviction, confluence, and risk:reward requirements per entry model. Different mechanics require tailored statistical thresholds.

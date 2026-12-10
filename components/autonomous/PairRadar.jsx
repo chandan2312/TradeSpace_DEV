@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { finiteNumber, formatPrice, markPriceFor, calculateSlDistance } from "./TradeTelemetry";
 import { resolveRadarTradeIdeaPricing } from "../../lib/autonomous/tradeDrawing";
-import { isTradingPermittedNow } from "../../lib/autonomous/timeslots";
+import { evaluateRadarSessionAllowed, isUiPortfolioModelEnabled, PORTFOLIO_MODEL_CARDS } from "./modelMeta.js";
 import ModelBadge from "./ModelBadge";
 import NegativeScoreBarWithTooltip from "./NegativeScoreBarWithTooltip";
 import PositiveScoreBarWithTooltip from "./PositiveScoreBarWithTooltip";
@@ -49,47 +49,7 @@ function formatTimeAgo(timestamp, now = Date.now()) {
 }
 
 function checkSessionAllowed(pair, config, now) {
-  // 1. Live dynamic evaluation based on latest user config and current clock
-  try {
-    const live = isTradingPermittedNow(now ? new Date(now) : new Date(), config, pair?.symbol);
-    const slotName = live.slot?.name || pair?.activeTimeSlot?.name || "Trading Session";
-    return {
-      allowed: Boolean(live.permitted),
-      slotName: live.slot?.shortBadge || (live.permitted ? "ACTIVE" : "OFF"),
-      fullName: slotName,
-      tooltip: live.permitted
-        ? `🟢 Allowed Trading Session: Active (${slotName}) — Order Execution Permitted`
-        : `🔴 Outside Allowed Session: ${live.reason || "Outside Permitted Execution Hours"}`,
-    };
-  } catch {
-    // 2. Direct boolean if evaluated by backend scanner
-    if (pair?.sessionProfile && typeof pair.sessionProfile.isCurrentlyActive === "boolean") {
-      const slotName = pair.activeTimeSlot?.name || pair.sessionProfile?.fullLabel || pair.sessionProfile?.label || "Trading Session";
-      const allowed = pair.sessionProfile.isCurrentlyActive;
-      return {
-        allowed,
-        slotName: pair.activeTimeSlot?.shortBadge || (allowed ? "ACTIVE" : "OFF"),
-        fullName: slotName,
-        tooltip: allowed
-          ? `🟢 Allowed Trading Session: Active (${slotName}) — Order Execution Permitted`
-          : `🔴 Outside Allowed Session: ${pair.sessionProfile?.reason || pair.sessionProfile?.description || "Outside Permitted Execution Hours"}`,
-      };
-    }
-
-    // 3. Fallback based on status & vetoes
-    const hasTimingVeto = pair?.vetoes?.some(
-      (v) => v.code === "TIMING" || v.code === "DEAD_ZONE" || v.code === "OFF_SESSION" || v.code === "SESSION_RESTRICTED"
-    );
-    const allowed = !hasTimingVeto && !/OFF_SESSION|DEAD_ZONE|TIMING/.test(pair?.status || "");
-    return {
-      allowed,
-      slotName: allowed ? "ACTIVE" : "OFF",
-      fullName: "Trading Window",
-      tooltip: allowed
-        ? "🟢 In Allowed Trading Session — Execution Permitted"
-        : "🔴 Outside Allowed Trading Session — Execution Blocked",
-    };
-  }
+  return evaluateRadarSessionAllowed(pair, config, now);
 }
 
 const HORIZON_ICONS = {
@@ -323,7 +283,7 @@ export default function PairRadar({
 
   const hasActiveFilters =
     horizonFilter !== "all" ||
-    statusFilter !== "prime" ||
+    statusFilter !== "all" ||
     directionFilter !== "all" ||
     searchQuery.trim() !== "" ||
     sortField !== "opportunity" ||
@@ -331,12 +291,22 @@ export default function PairRadar({
 
   const handleResetFilters = () => {
     setHorizonFilter("all");
-    setStatusFilter("prime");
+    setStatusFilter("all");
     setDirectionFilter("all");
     setSearchQuery("");
     setSortField("opportunity");
     setSortDirection("desc");
   };
+
+  const isPortfolioFleet = config?.strategyProfile === "recommended_3asset";
+  const enabledPortfolioCount = useMemo(
+    () => PORTFOLIO_MODEL_CARDS.filter((m) => isUiPortfolioModelEnabled(m, config)).length,
+    [config]
+  );
+  const activeWindowModelsCount = useMemo(
+    () => pairs.reduce((sum, p) => sum + ((p.modelStatuses || []).filter((m) => m.state === "ACTIVE_WINDOW" || m.state === "TRIGGERED").length), 0),
+    [pairs]
+  );
 
   return (
     <section
@@ -368,10 +338,10 @@ export default function PairRadar({
           }}
         >
           {/* Section Title & Card Count */}
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <Compass size={18} style={{ color: "var(--accent)" }} />
             <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0, letterSpacing: "-0.01em" }}>
-              Market Opportunity Radar
+              {isPortfolioFleet ? "Multi-Asset Portfolio Opportunity Radar" : "Market Opportunity Radar"}
             </h2>
             <span
               style={{
@@ -383,8 +353,24 @@ export default function PairRadar({
                 borderRadius: 4,
               }}
             >
-              ({filteredAndSorted.length} of {pairs.length} cards)
+              ({filteredAndSorted.length} of {pairs.length} {pairs.length === 1 ? "asset" : "assets"})
             </span>
+            {isPortfolioFleet && (
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  fontFamily: "monospace",
+                  color: "var(--green)",
+                  background: "rgba(34, 197, 94, 0.12)",
+                  border: "1px solid rgba(34, 197, 94, 0.3)",
+                  padding: "2px 7px",
+                  borderRadius: 4,
+                }}
+              >
+                {enabledPortfolioCount}/10 Models · {activeWindowModelsCount} Active Window · 40/30/30 @ 1.5/2.5/4.0R · Mon-Fri EET
+              </span>
+            )}
           </div>
 
           {/* Search Bar & Sort Controls */}
@@ -625,7 +611,7 @@ export default function PairRadar({
                         ? "#fbbf24"
                         : isPrime
                         ? "#38bdf8"
-                        : "#fff"
+                        : "var(--text-inverse)"
                       : isTop
                       ? "#fbbf24"
                       : isPrime
@@ -809,7 +795,7 @@ export default function PairRadar({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))",
+            gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 360px), 1fr))",
             gap: 12,
           }}
         >

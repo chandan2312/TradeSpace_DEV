@@ -14,6 +14,8 @@ import { WebSocketServer } from "ws";
 
 import { getCols, mongo } from "./lib/mongo.js";
 import { setWss } from "./lib/realtime.js";
+import { handleBridgeWebSocketMessage } from "./lib/execution/bridgeStore.js";
+import { unregisterBridgeSocket } from "./lib/execution/bridgeSocketHub.js";
 import { startPollLoop } from "./lib/alert-engine.js";
 import { startAlgoLoop } from "./lib/algo/engine.js";
 import { startExecutorLoop } from "./lib/executor/engine.js";
@@ -99,8 +101,20 @@ async function main() {
   wss.on("connection", (ws, req) => {
     ws.symbol = null;
     ws.isAlive = true;
+    ws.isExecutionBridge = false;
+    try {
+      const parsedReq = new URL(req.url || "/ws", "http://localhost");
+      const qRole = parsedReq.searchParams.get("role");
+      const qToken = parsedReq.searchParams.get("token");
+      const authHdr = req.headers?.authorization || "";
+      const bearerToken = authHdr.toLowerCase().startsWith("bearer ") ? authHdr.slice(7).trim() : "";
+      ws._bridgeReqToken = qToken || bearerToken || "";
+      if (qRole === "bridge") ws.isExecutionBridge = true;
+    } catch {}
+
     ws.on("pong", () => { ws.isAlive = true; });
-    ws.on("error", () => {}); // prevent unhandled socket error crashes
+    ws.on("error", () => { unregisterBridgeSocket(ws); }); // prevent unhandled socket error crashes
+    ws.on("close", () => { unregisterBridgeSocket(ws); });
     ws.on("message", (raw) => {
       try {
         const msg = JSON.parse(raw);
@@ -111,6 +125,15 @@ async function main() {
         } else if (msg.type === "ping") {
           ws.isAlive = true;
           try { ws.send(JSON.stringify({ type: "pong" })); } catch {}
+        } else if (
+          msg.type === "bridge_auth" ||
+          msg.type === "bridge_sync" ||
+          msg.type === "bridge_ack"
+        ) {
+          ws.isAlive = true;
+          handleBridgeWebSocketMessage(ws, msg).catch((err) => {
+            console.warn("[ws bridge msg error]", err?.message || err);
+          });
         }
       } catch { /* ignore bad frames */ }
     });

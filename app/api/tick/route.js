@@ -2,6 +2,7 @@ import { bridge } from "@/lib/bridge";
 import { json } from "@/lib/http";
 import { toCanonicalSymbol, toBrokerSymbol } from "@/lib/symbols/mapping";
 import { brokerTimestampToUtcMs } from "@/lib/time";
+import { setVpsQuoteSnapshot } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export async function GET(req) {
       }
       data.tick.symbol = canonicalSym;
       data.tick.brokerSymbol = brokerSym;
+      setVpsQuoteSnapshot(canonicalSym, data.tick);
       data.symbol = canonicalSym;
       data.brokerSymbol = brokerSym;
     }

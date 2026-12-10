@@ -52,16 +52,17 @@ const nasFloorDay = calculateAssetNoiseFloor("NAS100", "index", dayProfile, { po
 const nasFloorScalp = calculateAssetNoiseFloor("NAS100", "index", scalpProfile, { point: 1 });
 assert.strictEqual(nasFloorSwing, 80);
 assert.strictEqual(nasFloorDay, 25);
-assert.strictEqual(nasFloorScalp, 10);
-pass("Index noise floors calibrated: Swing 80 pts, Day 25 pts, Scalp 10 pts");
+assert.strictEqual(nasFloorScalp, 15);
+pass("Index noise floors calibrated: Swing 80 pts, Day 25 pts, Scalp 15 pts");
 
-const goldFloorSwing = calculateAssetNoiseFloor("XAUUSD", "metal", swingProfile, { point: 1 });
-const goldFloorDay = calculateAssetNoiseFloor("XAUUSD", "metal", dayProfile, { point: 1 });
-const goldFloorScalp = calculateAssetNoiseFloor("XAUUSD", "metal", scalpProfile, { point: 1 });
+const goldUnits = { pip: 0.1 };
+const goldFloorSwing = calculateAssetNoiseFloor("XAUUSD", "metal", swingProfile, goldUnits);
+const goldFloorDay = calculateAssetNoiseFloor("XAUUSD", "metal", dayProfile, goldUnits);
+const goldFloorScalp = calculateAssetNoiseFloor("XAUUSD", "metal", scalpProfile, goldUnits);
 assert.strictEqual(goldFloorSwing, 12);
 assert.strictEqual(goldFloorDay, 4.5);
-assert.strictEqual(goldFloorScalp, 1.5);
-pass("Metal noise floors calibrated: Swing $12.00, Day $4.50, Scalp $1.50");
+assert.strictEqual(goldFloorScalp, 2.2);
+pass("Metal noise floors calibrated: Swing $12.00, Day $4.50, Scalp $2.20");
 
 const eurusdUnits = { pip: 0.0001 };
 const fxFloorSwing = calculateAssetNoiseFloor("EURUSD", "fx", swingProfile, eurusdUnits);
@@ -69,8 +70,8 @@ const fxFloorDay = calculateAssetNoiseFloor("EURUSD", "fx", dayProfile, eurusdUn
 const fxFloorScalp = calculateAssetNoiseFloor("EURUSD", "fx", scalpProfile, eurusdUnits);
 assert.strictEqual(Number(fxFloorSwing.toFixed(5)), 0.00350); // 35 pips
 assert.strictEqual(Number(fxFloorDay.toFixed(5)), 0.00120);   // 12 pips
-assert.strictEqual(Number(fxFloorScalp.toFixed(5)), 0.00040); // 4 pips
-pass("FX noise floors calibrated: Swing 35 pips, Day 12 pips, Scalp 4 pips");
+assert.strictEqual(Number(fxFloorScalp.toFixed(5)), 0.00050); // 5 pips
+pass("FX noise floors calibrated: Swing 35 pips, Day 12 pips, Scalp 5 pips");
 
 // -------------------------------------------------------------
 // 2. Asymmetric Spread & Wick Noise Clearance
@@ -106,37 +107,37 @@ pass(`Short spread clearance (${shortBuffer.spreadComponent}) provides +1.25x As
 // -------------------------------------------------------------
 console.log("\n--- 3. Testing Model Invalidation Geometry ---");
 
-// A. ICT 2022 Mentorship Model
-const ictRes = resolveModelInvalidationAnchor({
-  modelId: "ict_2022",
+// A. Retail Trap Inducement Sweep & Snap
+const trapInducementRes = resolveModelInvalidationAnchor({
+  modelId: "retail_trap_inducement",
   dir: 1,
   entry: 20000,
   zoneLow: 19980,
   zoneHigh: 20020,
-  evidence: { raid: { extreme: 19950 }, mss: { brokenPivot: { price: 20010 } } },
+  evidence: { sweepExtreme: 19950 },
   horizonProfile: dayProfile,
 });
-assert.strictEqual(ictRes.anchorType, "ICT_2022_SWEEP_ORIGIN");
-assert.strictEqual(ictRes.anchorPrice, 19950);
-pass("ICT 2022 anchors to displacement origin of MSS sweep (19950)");
+assert.strictEqual(trapInducementRes.anchorType, "RETAIL_TRAP_FAILURE_EXTREME");
+assert.strictEqual(trapInducementRes.anchorPrice, 19950);
+pass("Retail Trap Inducement anchors to counter-reversal extreme (19950)");
 
-// B. Turtle Soup Liquidity Raid
-const tsRes = resolveModelInvalidationAnchor({
-  modelId: "turtle_soup",
+// B. Retail Trap Trendline Short
+const trapTrendRes = resolveModelInvalidationAnchor({
+  modelId: "retail_trap_trendline",
   dir: -1,
   entry: 20050,
   zoneLow: 20040,
   zoneHigh: 20060,
-  evidence: { raid: { extreme: 20120 } },
+  evidence: { sweepExtreme: 20120 },
   horizonProfile: dayProfile,
 });
-assert.strictEqual(tsRes.anchorType, "TURTLE_SOUP_RAID_WICK");
-assert.strictEqual(tsRes.anchorPrice, 20120);
-pass("Turtle Soup anchors to extreme wick tip of liquidity raid (20120)");
+assert.strictEqual(trapTrendRes.anchorType, "RETAIL_TRAP_FAILURE_EXTREME");
+assert.strictEqual(trapTrendRes.anchorPrice, 20120);
+pass("Retail Trap Trendline anchors to counter-reversal wick extreme (20120)");
 
-// C. OTE Continuation (Swing vs Day Horizon)
-const oteSwingRes = resolveModelInvalidationAnchor({
-  modelId: "ote_continuation",
+// C. Generic Swing Anchored to Macro Dealing Range Boundary
+const rangeSwingRes = resolveModelInvalidationAnchor({
+  modelId: "generic_structural",
   dir: -1,
   entry: 20028,
   zoneLow: 19892,
@@ -144,12 +145,13 @@ const oteSwingRes = resolveModelInvalidationAnchor({
   dealingRange: { high: 20500, low: 18900 },
   horizonProfile: swingProfile,
 });
-assert.strictEqual(oteSwingRes.anchorType, "OTE_IMPULSE_ORIGIN_100");
-assert.strictEqual(oteSwingRes.anchorPrice, 20500);
-pass("OTE Swing anchors to 100% macro dealing range origin (20500)");
+assert.strictEqual(rangeSwingRes.anchorType, "SWG_DEALING_RANGE_BOUNDARY");
+assert.strictEqual(rangeSwingRes.anchorPrice, 20500);
+pass("Dealing range fallback anchors to macro dealing range high (20500)");
 
-const oteDayRes = resolveModelInvalidationAnchor({
-  modelId: "ote_continuation",
+// D. Generic Day Anchored to Session Dealing Range Boundary
+const rangeDayRes = resolveModelInvalidationAnchor({
+  modelId: "generic_structural",
   dir: -1,
   entry: 20113.2,
   zoneLow: 20024.8,
@@ -157,34 +159,22 @@ const oteDayRes = resolveModelInvalidationAnchor({
   dealingRange: { high: 20420, low: 19380 },
   horizonProfile: dayProfile,
 });
-assert.strictEqual(oteDayRes.anchorType, "OTE_ZONE_BOUNDARY_79");
-assert.strictEqual(oteDayRes.anchorPrice, 20201.6);
-pass("OTE Day anchors to outer 79% Fibonacci pocket boundary (20201.6)");
+assert.strictEqual(rangeDayRes.anchorType, "DAY_DEALING_RANGE_BOUNDARY");
+assert.strictEqual(rangeDayRes.anchorPrice, 20420);
+pass("Day fallback anchors to session dealing range boundary (20420)");
 
-// D. Breaker Block Stop Run
-const bbRes = resolveModelInvalidationAnchor({
-  modelId: "breaker_block",
-  dir: 1,
-  entry: 19900,
-  evidence: { raid: { extreme: 19820 } },
-  horizonProfile: dayProfile,
-});
-assert.strictEqual(bbRes.anchorType, "BREAKER_STOP_RUN_EXTREME");
-assert.strictEqual(bbRes.anchorPrice, 19820);
-pass("Breaker Block anchors to pre-displacement stop-run extreme (19820)");
-
-// E. Fair Value Gap CE
-const fvgRes = resolveModelInvalidationAnchor({
-  modelId: "fvg_ce",
+// E. Zone Extrema Base Fallback
+const zoneBaseRes = resolveModelInvalidationAnchor({
+  modelId: "generic_structural",
   dir: -1,
   entry: 20000,
   zoneLow: 19980,
   zoneHigh: 20020,
   horizonProfile: scalpProfile,
 });
-assert.strictEqual(fvgRes.anchorType, "FVG_BOUNDARY_EXTREME");
-assert.strictEqual(fvgRes.anchorPrice, 20020);
-pass("FVG CE anchors to opposing boundary of Fair Value Gap (20020)");
+assert.strictEqual(zoneBaseRes.anchorType, "ZONE_EXTREMA_BASE");
+assert.strictEqual(zoneBaseRes.anchorPrice, 20020);
+pass("Zone extrema fallback anchors to opposing boundary (20020)");
 
 // -------------------------------------------------------------
 // 4. Primary calculateStructuralStopLoss Engine Execution

@@ -32,6 +32,7 @@ import ModelBadge from "./ModelBadge";
 import SessionLedDot from "./SessionLedDot";
 import NegativeScoreBarWithTooltip from "./NegativeScoreBarWithTooltip";
 import PositiveScoreBarWithTooltip from "./PositiveScoreBarWithTooltip";
+import { isPortfolioTradeRecord } from "./modelMeta.js";
 import {
   TelemetryValue,
   TargetLadder,
@@ -70,7 +71,7 @@ export function groupStagedTrades(trades = []) {
     if (!trade) continue;
     const entryStr = Number(trade.entryPrice ?? trade.levelDetails?.entry ?? 0).toFixed(5);
     const slStr = Number(trade.initialSlPrice ?? trade.slPrice ?? trade.levelDetails?.sl ?? 0).toFixed(5);
-    const key = trade.groupId || `${trade.symbol}_${trade.dir}_${entryStr}_${slStr}`;
+    const key = trade.groupId || `${trade.symbol}_${trade.modelId || ""}_${trade.dir}_${entryStr}_${slStr}`;
 
     if (!groups.has(key)) {
       groups.set(key, []);
@@ -129,6 +130,7 @@ export default function StagedQueue({
   onDismissTrade,
   onModifyTrade,
   executionMode = "auto",
+  strategyProfile = "recommended_3asset",
   ticks = {},
   pendingAction,
 }) {
@@ -302,7 +304,9 @@ export default function StagedQueue({
           <Zap size={20} style={{ opacity: 0.3 }} />
           <div>No setups currently staged or ready to fire.</div>
           <div style={{ fontSize: 11, opacity: 0.7 }}>
-            The scanner loop monitors the watchlist continuously for qualified SMC entry models.
+            {strategyProfile === "recommended_3asset"
+              ? "Monitoring XAUUSD, BTCUSD & NAS100 across the active portfolio fleet (Market entries)."
+              : "The scanner loop monitors the watchlist continuously for qualified entry models."}
           </div>
         </div>
       ) : (
@@ -842,53 +846,80 @@ export default function StagedQueue({
                   </div>
                 </div>
 
-                {/* 4. Prop-Firm Safe Management Strip */}
-                <div
-                  style={{
-                    background: "rgba(168, 85, 247, 0.04)",
-                    border: "1px solid rgba(168, 85, 247, 0.22)",
-                    borderRadius: 6,
-                    padding: "6px 8px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 4,
-                    fontSize: 10,
-                    fontFamily: "monospace",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 4 }}>
-                    <span style={{ fontWeight: 800, color: "var(--purple, #c084fc)", fontSize: 9.5, display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      <Shield size={11} /> DYNAMIC STRUCTURAL TARGET
-                    </span>
-                    {(trade.magicNumber || routingProp?.magicNumber) && (
-                      <span style={{ color: "var(--purple, #c084fc)", fontWeight: 700, fontSize: 8.5 }}>
-                        ⚡ MT5 #{trade.magicNumber || routingProp?.magicNumber}
-                      </span>
-                    )}
-                  </div>
+                {/* 4. Management Strip: Portfolio 3-Tier Ladder OR Legacy Structural Target */}
+                {(() => {
+                  const isPortfolio = isPortfolioTradeRecord(trade) && Array.isArray(trade.targets) && trade.targets.length >= 2;
+                  const closeMin = Number(trade.levelDetails?.closeAtEetMinutes || 0);
+                  const holdLabel = closeMin > 0
+                    ? `Intraday Close (${String(Math.floor(closeMin / 60)).padStart(2, "0")}:${String(closeMin % 60).padStart(2, "0")} EET)`
+                    : "Multi-Day Swing Hold";
+                  return (
+                    <div
+                      style={{
+                        background: "rgba(168, 85, 247, 0.04)",
+                        border: "1px solid rgba(168, 85, 247, 0.22)",
+                        borderRadius: 6,
+                        padding: "6px 8px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 5,
+                        fontSize: 10,
+                        fontFamily: "monospace",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 4 }}>
+                        <span style={{ fontWeight: 800, color: "var(--purple, #c084fc)", fontSize: 9.5, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <Shield size={11} />
+                          {isPortfolio ? "PORTFOLIO 3-TIER LADDER (40/30/30)" : "DYNAMIC STRUCTURAL TARGET"}
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          {isPortfolio && (
+                            <span style={{ fontSize: 8.5, fontWeight: 700, color: "var(--accent)", background: "rgba(56, 189, 248, 0.12)", padding: "1px 5px", borderRadius: 3 }}>
+                              {(trade.orderType || "market").toUpperCase()} · {holdLabel}
+                            </span>
+                          )}
+                          {(trade.magicNumber || routingProp?.magicNumber) && (
+                            <span style={{ color: "var(--purple, #c084fc)", fontWeight: 700, fontSize: 8.5 }}>
+                              ⚡ MT5 #{trade.magicNumber || routingProp?.magicNumber}
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--panel)", padding: "3px 6px", borderRadius: 4 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 9 }}>
-                      Target: <strong style={{ color: "#06b6d4" }}>{formatPrice(setup.propTp || trade.tpPrice)}</strong> ({Number(setup.propRR || trade.targetRR || 2.0).toFixed(1)}R)
-                    </span>
-                    <span style={{ fontSize: 8.5, color: "var(--purple, #c084fc)", fontWeight: 700, background: "rgba(168, 85, 247, 0.15)", padding: "1px 5px", borderRadius: 3 }}>
-                      100% Exit at Target
-                    </span>
-                  </div>
+                      {isPortfolio ? (
+                        <TargetLadder
+                          targets={trade.targets}
+                          legacyTarget={setup.propTp || trade.tpPrice}
+                          partialExits={trade.partialExits}
+                          tp1Done={trade.tp1Done}
+                          tp2Done={trade.tp2Done}
+                        />
+                      ) : (
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--panel)", padding: "3px 6px", borderRadius: 4 }}>
+                          <span style={{ color: "var(--muted)", fontSize: 9 }}>
+                            Target: <strong style={{ color: "#06b6d4" }}>{formatPrice(setup.propTp || trade.tpPrice)}</strong> ({Number(setup.propRR || trade.targetRR || 2.0).toFixed(1)}R)
+                          </span>
+                          <span style={{ fontSize: 8.5, color: "var(--purple, #c084fc)", fontWeight: 700, background: "rgba(168, 85, 247, 0.15)", padding: "1px 5px", borderRadius: 3 }}>
+                            100% Exit at Target
+                          </span>
+                        </div>
+                      )}
 
-                  {(trade.coveredRR || routingProp?.coveredRR) && (
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", color: "var(--muted)", fontSize: 8.5 }}>
-                      <span>🛡️ Net Covered: <strong style={{ color: "var(--purple, #c084fc)" }}>{trade.coveredRR || routingProp?.coveredRR}R</strong></span>
-                      <span>drag -{trade.frictionDragR || routingProp?.frictionDragR || "0.00"}R</span>
+                      {(trade.coveredRR || routingProp?.coveredRR) && (
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", color: "var(--muted)", fontSize: 8.5 }}>
+                          <span>🛡️ Net Covered: <strong style={{ color: "var(--purple, #c084fc)" }}>{trade.coveredRR || routingProp?.coveredRR}R</strong></span>
+                          <span>drag -{trade.frictionDragR || routingProp?.frictionDragR || "0.00"}R</span>
+                        </div>
+                      )}
+
+                      {(trade.targetLandmark || trade.propTarget?.source) && (
+                        <div style={{ color: "var(--purple, #c084fc)", fontSize: 8.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          🎯 Source: {trade.targetLandmark || trade.propTarget?.source}
+                        </div>
+                      )}
                     </div>
-                  )}
-
-                  {(trade.targetLandmark || trade.propTarget?.source) && (
-                    <div style={{ color: "var(--purple, #c084fc)", fontSize: 8.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      🎯 Landmark: {trade.targetLandmark || trade.propTarget?.source}
-                    </div>
-                  )}
-                </div>
+                  );
+                })()}
 
                 {/* 5. Card Footer: Inspect Chart CTA & Execution Actions */}
                 <div

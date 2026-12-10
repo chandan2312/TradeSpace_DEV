@@ -53,22 +53,25 @@ console.log("✅ PASS: Silver Bullet crypto displacement threshold un-clamped fr
 // 3. Status string in candidate should NOT bypass limit geometry unless filled/active
 console.log("\n--- 3. Testing isExistingTrade Status Security ---");
 const stagedCandidate = {
-  id: "ict_2022",
-  modelId: "ict_2022",
+  id: "retail_trap_inducement",
+  modelId: "retail_trap_inducement",
   status: "STAGED", // Staged setup should NOT be treated as already filled!
   entry: 1.0900,
   sl: 1.0850,
   currentPrice: 1.0870, // Long limit entry is above current market price (inverted limit!)
   evidence: {
     formationTime: now - 300_000,
-    raid: { levelPrice: 1.0840, extreme: 1.0830 },
-    mss: { displacement: { valid: true }, brokenPivot: { price: 1.0860 } },
+    retailZone: { type: "EQL", price: 1.0885 },
+    retailConfirmation: { type: "BOUNCE", time: now - 600_000 },
+    retailStopsPrice: 1.0930,
+    sweepExtreme: 1.0875,
+    displacement: { valid: true, atr10: 0.0010 },
     fvg: { top: 1.0910, bottom: 1.0890, ce: 1.0900 },
   },
   targets: [
-    { id: "tp1", price: 1.0950, fraction: 0.5 },
-    { id: "tp2", price: 1.1000, fraction: 0.3 },
-    { id: "runner", price: 1.1050, fraction: 0.2 },
+    { id: "tp1", price: 1.0950, fraction: 0.55 },
+    { id: "tp2", price: 1.1000, fraction: 0.25 },
+    { id: "runner", price: 1.1050, fraction: 0.20 },
   ],
 };
 
@@ -110,27 +113,38 @@ const formattedBtc = formatPrice(76543.2198, btcUnitsPrecision);
 assert(formattedBtc === 76543.22, `BTCUSD snapped to 2 digits: ${formattedBtc}`);
 console.log("✅ PASS: formatPrice correctly adapts to symbol asset class digits");
 
-// 6. Confluence Threshold Explicit Enforcement
-console.log("\n--- 6. Testing Confluence Threshold Enforcement ---");
-const lowConfluenceCandidate = {
+// 6. Minimum Structural Stop Distance Guard (SL_TOO_TIGHT)
+console.log("\n--- 6. Testing Minimum Structural Stop Distance (1.2x ATR) Guard ---");
+const tightStopCandidate = {
   ...stagedCandidate,
   entry: 1.0860, // Below currentPrice (1.0870), valid buy limit
-  confluenceScore: 40,
+  sl: 1.0852,    // 8 pips risk < 1.2 * 10 pips atr10 (= 12 pips)
+  evidence: {
+    ...stagedCandidate.evidence,
+    displacement: { valid: true, atr10: 0.0010 },
+  },
 };
+const m15ContextBars = Array.from({ length: 16 }, (_, idx) => ({
+  open: 1.0865,
+  high: 1.0875,
+  low: 1.0860,
+  close: 1.0870,
+  time: Math.floor(now / 1000) - (16 - idx) * 900,
+}));
 
-const lowConfVeto = evaluateExecutionVetoes({
+const tightSlVeto = evaluateExecutionVetoes({
   symbol: "EURUSD",
   dir: 1,
   entry: 1.0860,
-  sl: 1.0820,
+  sl: 1.0852,
   brain: { macroDir: 1, allowedToLong: true },
-  frames: { M5: [{ open: 1.0865, high: 1.0875, low: 1.0860, close: 1.0870, time: Math.floor(now/1000) }] },
-  config: { now, enforceConfluenceThreshold: true, confluenceThreshold: 60 },
-  candidate: lowConfluenceCandidate,
+  frames: { M15: m15ContextBars, M5: [{ open: 1.0865, high: 1.0875, low: 1.0860, close: 1.0870, time: Math.floor(now/1000) }] },
+  config: { now },
+  candidate: tightStopCandidate,
 });
 
-assert(lowConfVeto.vetoes.some(v => v.code === "LOW_CONFLUENCE"), "LOW_CONFLUENCE veto emitted when score < threshold and enforceConfluenceThreshold=true");
-console.log("✅ PASS: Confluence threshold is strictly enforced when configured");
+assert(tightSlVeto.vetoes.some(v => v.code === "SL_TOO_TIGHT"), "SL_TOO_TIGHT veto emitted when stop distance < 1.2x ATR10");
+console.log("✅ PASS: Sub-ATR stop losses (< 1.2x ATR10) are strictly vetoed by SL_TOO_TIGHT");
 
 // 7. Dealing Range Ceiling Exhaustion vs Premium Discount
 console.log("\n--- 7. Testing Dealing Range Ceiling Exhaustion vs Discount ---");
@@ -146,7 +160,7 @@ const ceilingVeto = evaluateExecutionVetoes({
   },
   frames: { M5: [{ open: 1.0865, high: 1.0875, low: 1.0860, close: 1.0870, time: Math.floor(now/1000) }] },
   config: { now },
-  candidate: lowConfluenceCandidate,
+  candidate: tightStopCandidate,
 });
 
 assert(ceilingVeto.vetoes.some(v => v.code === "EXHAUSTED_RANGE_CEILING"), "EXHAUSTED_RANGE_CEILING veto emitted at 94% coverage");

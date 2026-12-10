@@ -375,6 +375,38 @@ input[type="range"]::-moz-range-thumb:hover,
   border-left: 1px solid var(--border);
 }
 
+.sidebar.sidebar-risk {
+  width: clamp(350px, 32vw, 430px);
+  min-width: 340px;
+  background: #111722;
+  border-left: 1px solid #232F42;
+}
+
+.risk-mobile-drawer {
+  display: none;
+}
+
+@media (min-width: 769px) {
+  .watchlist-hidden-on-desktop-risk {
+    display: none !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .sidebar-risk .risk-desktop-only {
+    display: none !important;
+  }
+  .risk-mobile-drawer.mobile-open {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    inset: 0;
+    z-index: 180;
+    background: #111722;
+    padding-top: env(safe-area-inset-top);
+  }
+}
+
 .wl-rows {
   flex: 1;
   overflow-y: auto;
@@ -1261,5 +1293,55 @@ a[href*="tradingview.com"],
   box-shadow: 0 0 7px rgba(239, 68, 68, 0.9), 0 0 1.5px #ef4444;
   animation: radar-led-pulse-red 2.5s infinite ease-in-out;
 }
+
+/* ==========================================================================
+   10-Model Portfolio Cards & Accessible Progress Bars
+   ========================================================================== */
+.radar-card {
+  container-type: inline-size;
+}
+
+.portfolio-model-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+@container (max-width: 320px) {
+  .portfolio-model-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+progress.ts-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  display: block;
+  width: 100%;
+  height: 8px;
+  --progress-bar-radius: 1e5px;
+  --progress-bar-track: rgba(255, 255, 255, 0.08);
+  --progress-bar-fill: var(--green);
+  border-radius: var(--progress-bar-radius);
+  background: var(--progress-bar-track);
+}
+
+progress.ts-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress.ts-progress::-webkit-progress-value {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.3s ease;
+}
+
+progress.ts-progress::-moz-progress-bar {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.3s ease;
+}
+
 
 

@@ -1758,6 +1758,7 @@ ROUTES = {
     ("POST", "/ticks"):   handle_ticks,
     ("POST", "/rates"):   handle_rates,
     ("POST", "/bulk-rates"): handle_bulk_rates,
+    ("POST", "/bulk_rates"): handle_bulk_rates,
     ("POST", "/ping-timeframes"): handle_ping_timeframes,
     ("POST", "/symbols"): handle_symbols,
     ("GET",  "/symbols"): handle_symbols,

@@ -9,7 +9,12 @@ import {
 } from "lucide-react";
 import { finiteNumber, formatPrice, markPriceFor, calculateSlDistance } from "./TradeTelemetry";
 import { resolveRadarTradeIdeaPricing } from "../../lib/autonomous/tradeDrawing";
-import { isTradingPermittedNow } from "../../lib/autonomous/timeslots";
+import {
+  evaluateRadarSessionAllowed,
+  isPortfolioRadarPair,
+  isUiPortfolioModelEnabled,
+  PORTFOLIO_MODEL_CARDS,
+} from "./modelMeta.js";
 import ModelBadge from "./ModelBadge";
 import NegativeScoreBarWithTooltip from "./NegativeScoreBarWithTooltip";
 import PositiveScoreBarWithTooltip from "./PositiveScoreBarWithTooltip";
@@ -31,47 +36,7 @@ function formatTimeAgo(timestamp, now = Date.now()) {
 }
 
 function checkSessionAllowed(pair, config, now) {
-  // 1. Live dynamic evaluation based on latest user config and current clock
-  try {
-    const live = isTradingPermittedNow(now ? new Date(now) : new Date(), config, pair?.symbol);
-    const slotName = live.slot?.name || pair?.activeTimeSlot?.name || "Trading Session";
-    return {
-      allowed: Boolean(live.permitted),
-      slotName: live.slot?.shortBadge || (live.permitted ? "ACTIVE" : "OFF"),
-      fullName: slotName,
-      tooltip: live.permitted
-        ? `🟢 Allowed Trading Session: Active (${slotName}) — Order Execution Permitted`
-        : `🔴 Outside Allowed Session: ${live.reason || "Outside Permitted Execution Hours"}`,
-    };
-  } catch {
-    // 2. Fall back to backend scanner evaluated profile
-    if (pair?.sessionProfile && typeof pair.sessionProfile.isCurrentlyActive === "boolean") {
-      const slotName = pair.activeTimeSlot?.name || pair.sessionProfile?.fullLabel || pair.sessionProfile?.label || "Trading Session";
-      const allowed = pair.sessionProfile.isCurrentlyActive;
-      return {
-        allowed,
-        slotName: pair.activeTimeSlot?.shortBadge || (allowed ? "ACTIVE" : "OFF"),
-        fullName: slotName,
-        tooltip: allowed
-          ? `🟢 Allowed Trading Session: Active (${slotName}) — Order Execution Permitted`
-          : `🔴 Outside Allowed Session: ${pair.sessionProfile?.reason || pair.sessionProfile?.description || "Outside Permitted Execution Hours"}`,
-      };
-    }
-
-    // 3. Fallback based on status & vetoes
-    const hasTimingVeto = pair?.vetoes?.some(
-      (v) => v.code === "TIMING" || v.code === "DEAD_ZONE" || v.code === "OFF_SESSION" || v.code === "SESSION_RESTRICTED"
-    );
-    const allowed = !hasTimingVeto && !/OFF_SESSION|DEAD_ZONE|TIMING/.test(pair?.status || "");
-    return {
-      allowed,
-      slotName: allowed ? "ACTIVE" : "OFF",
-      fullName: "Trading Window",
-      tooltip: allowed
-        ? "🟢 In Allowed Trading Session — Execution Permitted"
-        : "🔴 Outside Allowed Trading Session — Execution Blocked",
-    };
-  }
+  return evaluateRadarSessionAllowed(pair, config, now);
 }
 
 function RadarCardComponent({
@@ -355,11 +320,28 @@ function RadarCardComponent({
       ? "rgba(249, 115, 22, 0.12)"
       : "var(--panel)";
 
+  const isPortfolio = isPortfolioRadarPair(pair, config);
+  const pCtx = pair.portfolioContext || pair.evidence || {};
+  const assetModels = Array.isArray(pair.modelStatuses) && pair.modelStatuses.length > 0
+    ? pair.modelStatuses
+    : PORTFOLIO_MODEL_CARDS.filter((m) => m.asset === canon).map((m) => ({
+        id: m.id,
+        code: m.badge?.split("·")[0]?.trim() || m.short,
+        name: m.name,
+        shortName: m.short,
+        tf: m.tf,
+        holdMode: m.hold,
+        state: isUiPortfolioModelEnabled(m, config) ? "STANDBY" : "DISABLED",
+        dir: 0,
+        windowLabel: m.tf,
+        conditionNote: m.description,
+      }));
   const pairTimestamp = pair.scannedAt || pair.at || pair.snapshot?.updatedAt || scannedAt;
   const timeAgoText = formatTimeAgo(pairTimestamp, currentNow);
 
   return (
     <article
+      className="radar-card"
       key={pair.radarKey || `${pair.symbol}:${pair.horizon || pair.scenario?.id || "day"}`}
       onClick={() => onInspectPair?.(pair)}
       style={{
@@ -418,7 +400,7 @@ function RadarCardComponent({
       }}
     >
       {/* 1. Primary Header: Identity, Rank, Direction + Corner Green/Red Session Light + Status */}
-      <div
+      <header
         style={{
           display: "flex",
           alignItems: "center",
@@ -552,7 +534,7 @@ function RadarCardComponent({
             size={7.5}
           />
         </div>
-      </div>
+      </header>
 
       {/* 2. Sub-Header Strip: Model Badge, Slot Badge & Confluence Highlights */}
       <div
@@ -628,72 +610,190 @@ function RadarCardComponent({
         </div>
       </div>
 
-      {/* 3. Dual-Meter Visual Telemetry Strip (Opportunity & Conviction) */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: 8,
-          padding: "7px 9px",
-          background: "rgba(0, 0, 0, 0.28)",
-          borderRadius: 6,
-          border: "1px solid var(--border)",
-        }}
-      >
-        {/* Column 1: Opportunity Score + Opp Drag */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          <PositiveScoreBarWithTooltip
-            label="Opportunity"
-            value={effectiveScore}
-            valueDisplay={`${effectiveScore}/100`}
-            barPercent={effectiveScore}
-            barColor={scoreColor}
-            icon="▲"
-            factors={activePositiveFactors}
-            tooltipTitle="Opportunity Confluence Pillars"
-            emptyText="Evaluating macro context & SMC order flow..."
-            align="left"
-            placement="bottom"
-          />
-          <NegativeScoreBarWithTooltip
-            label="Opp Drag"
-            value={negScore}
-            barPercent={Math.min(100, Math.round(Math.abs(negScore) * 1.5))}
-            factors={activeNegativeTags}
-            tooltipTitle="Opportunity Negative Drag"
-            emptyText="No adverse friction. Pristine macro/SMC alignment."
-            align="left"
-            placement="bottom"
-          />
-        </div>
+      {/* 3. Telemetry Strip: 10-Model Fleet Matrix OR Legacy SMC Dual-Meter */}
+      {isPortfolio ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {/* D1/H4/H1 Portfolio Regime & Risk-Ladder Strip */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 6,
+              padding: "6px 9px",
+              background: "rgba(0, 0, 0, 0.28)",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              fontSize: 10,
+              fontFamily: "monospace",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span style={{ color: "var(--muted)" }}>
+                D1:{" "}
+                <strong style={{ color: pCtx.d1Up ? "var(--green)" : pCtx.d1Down ? "var(--red)" : "var(--fg)" }}>
+                  {pCtx.d1Up ? "BULLISH ▲" : pCtx.d1Down ? "BEARISH ▼" : "NEUTRAL"}
+                </strong>
+              </span>
+              {pCtx.dAtr10 > 0 && (
+                <span style={{ color: "var(--muted)" }}>
+                  ATR10: <strong style={{ color: "var(--fg)" }}>{pCtx.dAtr10}</strong>
+                </span>
+              )}
+              {canon === "XAUUSD" && pCtx.d1Rsi2 != null && (
+                <span style={{ color: pCtx.d1Rsi2 < 15 ? "var(--green)" : "var(--muted)" }}>
+                  RSI2: <strong>{pCtx.d1Rsi2}</strong>
+                </span>
+              )}
+              {canon === "BTCUSD" && (
+                <span style={{ color: pCtx.isNr4 || pCtx.h1Squeeze ? "var(--green)" : "var(--muted)" }}>
+                  {pCtx.isNr4 ? "NR4 ✓" : pCtx.h1Squeeze ? "H1 Sqz ✓" : "Comp: Watch"}
+                </span>
+              )}
+              {canon === "NAS100" && (
+                <span style={{ color: pCtx.h1Up ? "var(--green)" : pCtx.h1Down ? "var(--red)" : "var(--muted)" }}>
+                  H1: <strong>{pCtx.h1Up ? "UP" : pCtx.h1Down ? "DOWN" : "FLAT"}</strong>
+                </span>
+              )}
+            </div>
+            <span
+              style={{
+                fontSize: 9,
+                fontWeight: 700,
+                color: "var(--accent)",
+                background: "rgba(56, 189, 248, 0.1)",
+                border: "1px solid rgba(56, 189, 248, 0.25)",
+                padding: "1px 5px",
+                borderRadius: 3,
+              }}
+            >
+              {(() => {
+                const enabledMods = assetModels.filter((m) => m.state !== "DISABLED");
+                const hasLegacy = enabledMods.some((m) => !String(m.id || "").startsWith("mod_"));
+                const hasAdaptive = enabledMods.some((m) => String(m.id || "").startsWith("mod_"));
+                if (hasAdaptive && !hasLegacy) return "Market · 1.0R BE";
+                if (hasAdaptive && hasLegacy) return "Market · XAU_5 + MV7";
+                return "Market · 40/30/30";
+              })()}
+            </span>
+          </div>
 
-        {/* Column 2: Brain Conviction + Conviction Drag */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          <PositiveScoreBarWithTooltip
-            label="Conviction"
-            value={conviction ?? 0}
-            valueDisplay={conviction !== null ? `${conviction}%` : "—"}
-            barPercent={conviction ?? 0}
-            barColor={(conviction ?? 0) >= 75 ? "var(--green)" : "var(--accent)"}
-            icon="▲"
-            factors={activeConvictionFactors}
-            tooltipTitle="Market Brain Conviction Drivers"
-            emptyText="Analyzing multi-timeframe consensus & stability..."
-            align="right"
-            placement="bottom"
-          />
-          <NegativeScoreBarWithTooltip
-            label="Conviction Drag"
-            value={convictionNegMod}
-            barPercent={Math.min(100, Math.round(Math.abs(convictionNegMod) * 2.0))}
-            factors={convictionDeductions.map((d) => ({ label: d.label, val: d.pts }))}
-            tooltipTitle="Conviction Deductions"
-            emptyText="No conviction deductions. Full multi-timeframe confirmation."
-            align="right"
-            placement="bottom"
-          />
+          {/* Per-Model Fleet Status Grid */}
+          <div className="portfolio-model-grid">
+            {assetModels.map((m) => {
+              const isTrig = m.state === "TRIGGERED";
+              const isWin = m.state === "ACTIVE_WINDOW";
+              const isDis = m.state === "DISABLED";
+              const stColor = isTrig
+                ? "var(--green)"
+                : isWin
+                ? "var(--accent)"
+                : isDis
+                ? "var(--red)"
+                : "var(--muted)";
+              return (
+                <div
+                  key={m.id}
+                  title={`${m.name} (${m.tf}) · ${m.holdMode} · ${m.conditionNote || m.windowLabel}`}
+                  style={{
+                    padding: "5px 7px",
+                    borderRadius: 5,
+                    background: isTrig
+                      ? "rgba(34, 197, 94, 0.12)"
+                      : isWin
+                      ? "rgba(56, 189, 248, 0.08)"
+                      : "rgba(255, 255, 255, 0.025)",
+                    border: `1px solid ${isTrig ? "rgba(34, 197, 94, 0.38)" : isWin ? "rgba(56, 189, 248, 0.28)" : "var(--border)"}`,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 2,
+                    minWidth: 0,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                    <span style={{ fontSize: 9.5, fontWeight: 700, color: "var(--fg)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {m.shortName || m.name}
+                    </span>
+                    <span style={{ fontSize: 8, fontWeight: 800, fontFamily: "monospace", color: stColor, flexShrink: 0 }}>
+                      {isTrig ? (m.dir === 1 ? "BUY ✓" : "SELL ✓") : isWin ? "WINDOW" : isDis ? "OFF" : m.tf}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 8.5, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {m.conditionNote || m.windowLabel}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 8,
+            padding: "7px 9px",
+            background: "rgba(0, 0, 0, 0.28)",
+            borderRadius: 6,
+            border: "1px solid var(--border)",
+          }}
+        >
+          {/* Column 1: Opportunity Score + Opp Drag */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+            <PositiveScoreBarWithTooltip
+              label="Opportunity"
+              value={effectiveScore}
+              valueDisplay={`${effectiveScore}/100`}
+              barPercent={effectiveScore}
+              barColor={scoreColor}
+              icon="▲"
+              factors={activePositiveFactors}
+              tooltipTitle="Opportunity Confluence Pillars"
+              emptyText="Evaluating macro context & SMC order flow..."
+              align="left"
+              placement="bottom"
+            />
+            <NegativeScoreBarWithTooltip
+              label="Opp Drag"
+              value={negScore}
+              barPercent={Math.min(100, Math.round(Math.abs(negScore) * 1.5))}
+              factors={activeNegativeTags}
+              tooltipTitle="Opportunity Negative Drag"
+              emptyText="No adverse friction. Pristine macro/SMC alignment."
+              align="left"
+              placement="bottom"
+            />
+          </div>
+
+          {/* Column 2: Brain Conviction + Conviction Drag */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+            <PositiveScoreBarWithTooltip
+              label="Conviction"
+              value={conviction ?? 0}
+              valueDisplay={conviction !== null ? `${conviction}%` : "—"}
+              barPercent={conviction ?? 0}
+              barColor={(conviction ?? 0) >= 75 ? "var(--green)" : "var(--accent)"}
+              icon="▲"
+              factors={activeConvictionFactors}
+              tooltipTitle="Market Brain Conviction Drivers"
+              emptyText="Analyzing multi-timeframe consensus & stability..."
+              align="right"
+              placement="bottom"
+            />
+            <NegativeScoreBarWithTooltip
+              label="Conviction Drag"
+              value={convictionNegMod}
+              barPercent={Math.min(100, Math.round(Math.abs(convictionNegMod) * 2.0))}
+              factors={convictionDeductions.map((d) => ({ label: d.label, val: d.pts }))}
+              tooltipTitle="Conviction Deductions"
+              emptyText="No conviction deductions. Full multi-timeframe confirmation."
+              align="right"
+              placement="bottom"
+            />
+          </div>
+        </div>
+      )}
 
       {/* 4. Setup Price Geometry Grid (The Core Trade Idea Data) */}
       {pricing.hasSetup ? (
@@ -774,10 +874,10 @@ function RadarCardComponent({
             <span style={{ fontSize: 9 }}>{isWatching ? "⏳" : isBlocked ? "🛡️" : "📡"}</span>
             <span style={{ fontWeight: 700, fontSize: 9 }}>
               {isWatching
-                ? "Awaiting Retracement Level (FVG/OTE)"
+                ? (isPortfolio ? "Monitoring D1/H4/H1/M15 Portfolio Triggers" : "Awaiting Retracement Level (FVG/OTE)")
                 : isBlocked
                 ? (status === "BLOCKED_DATA_ERROR" ? (statusReason || "MT5 Bridge Data Offline") : (statusReason?.slice(0, 48) || "Execution Veto Active"))
-                : "Scanning Order Flow..."}
+                : (isPortfolio ? "Monitoring Portfolio Triggers..." : "Scanning Order Flow...")}
             </span>
           </div>
           {typeof dolTarget === "string" && Boolean(dolTarget) && (
@@ -788,7 +888,8 @@ function RadarCardComponent({
         </div>
       )}
 
-      {/* 5. HTF Dealing Range & DOL Landmark */}
+      {/* 5. HTF Dealing Range (Legacy SMC only — omitted cleanly for 10-Model Portfolio) */}
+      {!isPortfolio && (
       <div style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 9.5 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", color: "var(--muted)" }}>
           <span>
@@ -855,9 +956,10 @@ function RadarCardComponent({
           </div>
         )}
       </div>
+      )}
 
       {/* 6. Footer: Status Rationale + Minimal Last Updated Time ("__ ago") + Chart & Brain CTA */}
-      <div
+      <footer
         style={{
           display: "flex",
           alignItems: "center",
@@ -923,11 +1025,11 @@ function RadarCardComponent({
             }}
           >
             <CandlestickChart size={11} />
-            <span>Chart & Brain</span>
+            <span>{isPortfolio ? "Chart & Models" : "Chart & Brain"}</span>
             <ChevronRight size={10} />
           </div>
         </div>
-      </div>
+      </footer>
     </article>
   );
 }

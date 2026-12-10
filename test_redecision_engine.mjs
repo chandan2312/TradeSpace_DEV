@@ -253,16 +253,16 @@ const synthAnchored = synthesizeRedecision({
 assert("Anchored expansion targets specific macro DOL pool (4.2R)", synthAnchored.action === "EXPAND_TP" && synthAnchored.newTargetRR === 4.2, synthAnchored.newTargetRR);
 
 // -------------------------------------------------------------
-// 7. Testing Horizon-Adaptive Specialization (Swing vs Day vs Scalp)
+// 7. Testing Unified Day Horizon Normalization & Profile Constraints
 // -------------------------------------------------------------
-console.log("\n--- 7. Testing Horizon-Adaptive Specialization (Swing vs Day vs Scalp) ---");
+console.log("\n--- 7. Testing Unified Day Horizon Normalization (AMRE) ---");
 
-// 7.1 Horizon Resolution
+// 7.1 Horizon Resolution normalizes all requests to DAY under strict Day-Trade policy
 const profileSwing = resolveTradeHorizon({ horizon: "swing" });
-assert("Resolves Swing profile from horizon string", profileSwing.id === "swing" && profileSwing.horizonCode === 1, profileSwing);
+assert("resolveTradeHorizon normalizes legacy swing string to DAY", profileSwing.id === "day" && profileSwing.horizonCode === 2, profileSwing);
 
 const profileScalp = resolveTradeHorizon({ scenario: { id: "scalp", horizonCode: 3 } });
-assert("Resolves Scalp profile from scenario", profileScalp.id === "scalp" && profileScalp.horizonCode === 3, profileScalp);
+assert("resolveTradeHorizon normalizes legacy scalp scenario to DAY", profileScalp.id === "day" && profileScalp.horizonCode === 2, profileScalp);
 
 const profileDay = resolveTradeHorizon({ horizonCode: 2 });
 assert("Resolves Day profile from horizonCode", profileDay.id === "day" && profileDay.horizonCode === 2, profileDay);
@@ -270,8 +270,9 @@ assert("Resolves Day profile from horizonCode", profileDay.id === "day" && profi
 const profileDefault = resolveTradeHorizon({});
 assert("Defaults to Day profile when unspecified", profileDefault.id === "day" && profileDefault.horizonCode === 2, profileDefault);
 
-// 7.2 Swing Horizon Specialization
-console.log("\n  [Testing Swing Specialization]");
+// 7.2 Explicit HORIZON_PROFILES.SWING helper verification
+console.log("\n  [Testing Explicit Swing Profile Mechanics]");
+const explicitSwing = HORIZON_PROFILES.SWING;
 const tradeSwing = {
   ...baseTradeBuy,
   _id: "trade_swing_001",
@@ -281,38 +282,35 @@ const tradeSwing = {
   tpPrice: 1.0980,
 };
 
-// Swing in Asian/dead zone session is neutral (0), NOT penalized with -50
-const offHoursDate = new Date("2026-10-07T22:00:00Z"); // 22:00 UTC = Asian consolidation / dead zone
-const swingSession = evaluateSessionVolatility(tradeSwing, {}, profileSwing, offHoursDate);
-assert("Swing trade is neutral (0) during Asian/dead zone sessions", swingSession.score === 0 && swingSession.sessionPhase === "SWING_HOLD_NEUTRAL", swingSession);
+const offHoursDate = new Date("2026-10-07T22:00:00Z");
+const swingSession = evaluateSessionVolatility(tradeSwing, {}, explicitSwing, offHoursDate);
+assert("Explicit SWING profile is neutral (0) during Asian/dead zone sessions", swingSession.score === 0 && swingSession.sessionPhase === "SWING_HOLD_NEUTRAL", swingSession);
 
-// Swing ignores micro 1.5R obstacles (requires >= 2.0R)
 const microObsForSwing = [
   ...makeCandleSeries({ count: 10, startPrice: 1.0820, step: 0.0004, dir: 1 }),
-  // Obstacle located at 1.6R from entry
   { time: 1700010000, open: 1.0845, high: 1.0850, low: 1.0844, close: 1.0848, volume: 1500 },
   { time: 1700013600, open: 1.0848, high: 1.0850, low: 1.0820, close: 1.0825, volume: 3000 },
   ...makeCandleSeries({ count: 10, startPrice: 1.0825, step: 0.0003, dir: 1 }),
 ];
-const swingObsResult = evaluateOpposingObstacles({ H1: microObsForSwing }, tradeSwing, 1.0845, profileSwing);
-assert("Swing trade ignores micro obstacles below 2.0R safe buffer", swingObsResult.obstacles.length === 0, swingObsResult.obstacles);
+const swingObsResult = evaluateOpposingObstacles({ H1: microObsForSwing }, tradeSwing, 1.0845, explicitSwing);
+assert("Explicit SWING profile ignores micro obstacles below 2.0R safe buffer", swingObsResult.obstacles.length === 0, swingObsResult.obstacles);
 
-// Swing expansion allows target beyond 5.0R up to 10.0R
 const synthSwingExpand = synthesizeRedecision({
   momentum: { score: 80, opposingMss: false, opposingWickRatio: 0.1 },
   obstacles: { score: 75, obstacles: [] },
   dol: { score: 80, status: "UNREACHED_MAGNET", targetPool: { price: 1.1040 } },
   smt: { score: 40 },
   session: { score: 20 },
-  trade: tradeSwing, // current targetRR: 6.0R
+  trade: tradeSwing,
   currentPrice: 1.0890,
-  horizonConfig: profileSwing,
+  horizonConfig: explicitSwing,
 });
-assert("Swing trade can expand target beyond 5.0R (got > 6.0R)", synthSwingExpand.action === "EXPAND_TP" && synthSwingExpand.newTargetRR > 6.0, synthSwingExpand.newTargetRR);
-assert("Swing reason includes [SWG] tag", synthSwingExpand.reason.includes("[SWG]"), synthSwingExpand.reason);
+assert("Explicit SWING profile can expand target beyond 5.0R (got > 6.0R)", synthSwingExpand.action === "EXPAND_TP" && synthSwingExpand.newTargetRR > 6.0, synthSwingExpand.newTargetRR);
+assert("Explicit SWING profile includes [SWG] tag", synthSwingExpand.reason.includes("[SWG]"), synthSwingExpand.reason);
 
-// 7.3 Scalp Horizon Specialization
-console.log("\n  [Testing Scalp Specialization]");
+// 7.3 Explicit HORIZON_PROFILES.SCALP helper verification
+console.log("\n  [Testing Explicit Scalp Profile Mechanics]");
+const explicitScalp = HORIZON_PROFILES.SCALP;
 const tradeScalp = {
   ...baseTradeBuy,
   _id: "trade_scalp_001",
@@ -322,11 +320,9 @@ const tradeScalp = {
   tpPrice: 1.0854,
 };
 
-// Scalp in dead zone is heavily penalized (-70)
-const scalpDeadZone = evaluateSessionVolatility(tradeScalp, {}, profileScalp, offHoursDate);
-assert("Scalp trade in off-hours/dead zone is severely penalized (-70)", scalpDeadZone.score <= -60, scalpDeadZone.score);
+const scalpDeadZone = evaluateSessionVolatility(tradeScalp, {}, explicitScalp, offHoursDate);
+assert("Explicit SCALP profile in off-hours/dead zone is severely penalized (-70)", scalpDeadZone.score <= -60, scalpDeadZone.score);
 
-// Scalp in dead zone triggers CLOSE_FULL_NOW
 const synthScalpDeadZoneExit = synthesizeRedecision({
   momentum: { score: 10, opposingMss: false, opposingWickRatio: 0.2 },
   obstacles: { score: 20, obstacles: [] },
@@ -335,49 +331,40 @@ const synthScalpDeadZoneExit = synthesizeRedecision({
   session: { score: -70, sessionPhase: "DEAD_ZONE_PROHIBITIVE" },
   trade: tradeScalp,
   currentPrice: 1.0827,
-  horizonConfig: profileScalp,
+  horizonConfig: explicitScalp,
 });
-assert("Scalp trade aborts and closes full when session enters dead zone", synthScalpDeadZoneExit.action === "CLOSE_FULL_NOW", synthScalpDeadZoneExit.action);
-assert("Scalp exit reason includes [SCP] tag", synthScalpDeadZoneExit.reason.includes("[SCP]"), synthScalpDeadZoneExit.reason);
+assert("Explicit SCALP profile aborts and closes full when session enters dead zone", synthScalpDeadZoneExit.action === "CLOSE_FULL_NOW", synthScalpDeadZoneExit.action);
+assert("Explicit SCALP exit reason includes [SCP] tag", synthScalpDeadZoneExit.reason.includes("[SCP]"), synthScalpDeadZoneExit.reason);
 
-// Scalp expansion is strictly capped at 2.5R maximum
 const synthScalpExpand = synthesizeRedecision({
   momentum: { score: 90, opposingMss: false, opposingWickRatio: 0.05 },
   obstacles: { score: 85, obstacles: [] },
-  dol: { score: 85, status: "UNREACHED_MAGNET", targetPool: { price: 1.0950 } }, // 5.0R macro level ahead
+  dol: { score: 85, status: "UNREACHED_MAGNET", targetPool: { price: 1.0950 } },
   smt: { score: 50 },
   session: { score: 70, sessionPhase: "PRIME_KILLZONE" },
   trade: tradeScalp,
   currentPrice: 1.0827,
-  horizonConfig: profileScalp,
+  horizonConfig: explicitScalp,
 });
-assert("Scalp trade expansion is capped strictly at 2.5R maximum", synthScalpExpand.action === "EXPAND_TP" && synthScalpExpand.newTargetRR <= 2.5, synthScalpExpand.newTargetRR);
+assert("Explicit SCALP expansion is capped strictly at 2.5R maximum", synthScalpExpand.action === "EXPAND_TP" && synthScalpExpand.newTargetRR <= 2.5, synthScalpExpand.newTargetRR);
 
-// 7.4 Coordinator Multi-Horizon Integration
-console.log("\n  [Testing Coordinator Multi-Horizon Integration]");
+// 7.4 Coordinator Unified DAY Integration
+console.log("\n  [Testing Coordinator Unified DAY Horizon Integration]");
 const coordSwing = await evaluateMilestoneRedecision({
   trade: tradeSwing,
   currentPrice: 1.0890,
-  frames: {
-    H4: expandingBars,
-    H1: expandingBars,
-    M15: expandingBars,
-  },
+  frames: { H4: expandingBars, H1: expandingBars, M15: expandingBars },
 });
-assert("Coordinator recognizes Swing trade horizon", coordSwing.horizon === "swing" && coordSwing.horizonTag === "SWG", coordSwing.horizon);
-assert("Coordinator logs Swing milestone (+3.0R for 6.0R trade)", coordSwing.milestoneR === 3.0, coordSwing.milestoneR);
+assert("Coordinator normalizes legacy swing trade to unified DAY horizon", coordSwing.horizon === "day" && coordSwing.horizonTag === "DAY", coordSwing.horizon);
+assert("Coordinator logs milestone (+3.0R for 6.0R trade)", coordSwing.milestoneR === 3.0, coordSwing.milestoneR);
 
 const coordScalp = await evaluateMilestoneRedecision({
   trade: tradeScalp,
   currentPrice: 1.0827,
-  frames: {
-    M15: expandingBars,
-    M5: expandingBars,
-    M1: expandingBars,
-  },
+  frames: { M15: expandingBars, M5: expandingBars, M1: expandingBars },
 });
-assert("Coordinator recognizes Scalp trade horizon", coordScalp.horizon === "scalp" && coordScalp.horizonTag === "SCP", coordScalp.horizon);
-assert("Coordinator logs Scalp milestone (+0.9R for 1.8R trade)", coordScalp.milestoneR === 0.9, coordScalp.milestoneR);
+assert("Coordinator normalizes legacy scalp trade to unified DAY horizon", coordScalp.horizon === "day" && coordScalp.horizonTag === "DAY", coordScalp.horizon);
+assert("Coordinator logs milestone (+0.9R for 1.8R trade)", coordScalp.milestoneR === 0.9, coordScalp.milestoneR);
 
 console.log("\n=======================================================");
 console.log(`TEST SUMMARY: ${passed} PASSED, ${failed} FAILED`);

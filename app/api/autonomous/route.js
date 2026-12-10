@@ -22,6 +22,13 @@ import {
 } from "../../../lib/autonomous/engine.js";
 import { getCurrentTimeSlot, getAllTimeSlots, SYMBOL_SESSION_PROFILES, isTradingPermittedNow, getSymbolSessionProfile } from "../../../lib/autonomous/timeslots.js";
 import { ENTRY_MODEL_DEFINITIONS } from "../../../lib/autonomous/models.js";
+import {
+  PORTFOLIO_MODEL_DEFINITIONS,
+  RECOMMENDED_PORTFOLIO_UNIVERSE,
+  isPortfolioModelEnabled,
+  isPortfolioModelId,
+} from "../../../lib/autonomous/portfolioModels.js";
+import { getEetDayOfWeek, isDeadZone } from "../../../lib/time.js";
 import { getMT5Account } from "../../../lib/autonomous/mt5.js";
 import { isTradeSpaceTrade, JOURNAL_START_BROKER_SEC } from "../../../lib/journal/store.js";
 import { getMainWatchlistSymbols, canonOf } from "../../../lib/autonomous/watchlist.js";
@@ -184,6 +191,22 @@ export async function GET() {
             type: rest.entryModel.type,
           };
         }
+        if (
+          levelDetails &&
+          (levelDetails.closeAtEetMinutes !== undefined ||
+            levelDetails.allowWeekendHold !== undefined ||
+            levelDetails.respectCustomTargets !== undefined ||
+            levelDetails.beTriggerR !== undefined ||
+            levelDetails.pureBracket !== undefined)
+        ) {
+          rest.levelDetails = {
+            closeAtEetMinutes: levelDetails.closeAtEetMinutes,
+            allowWeekendHold: levelDetails.allowWeekendHold,
+            respectCustomTargets: levelDetails.respectCustomTargets,
+            ...(levelDetails.beTriggerR !== undefined ? { beTriggerR: levelDetails.beTriggerR } : {}),
+            ...(levelDetails.pureBracket !== undefined ? { pureBracket: levelDetails.pureBracket } : {}),
+          };
+        }
         return rest;
       };
       const openTrades = rawOpenTrades.filter(isTradeSpaceTrade).map(sanitizeTrade);
@@ -191,10 +214,13 @@ export async function GET() {
 
       const activeTrades = openTrades.filter((trade) => ACTIVE_STATES.includes(trade.status) || trade.status === "pending");
       const currentEnabledModels = config.enabledModels || {};
+      const isModelActiveInCfg = (mId) => !mId || (
+        isPortfolioModelId(mId) ? isPortfolioModelEnabled(mId, config) : currentEnabledModels[mId] !== false
+      );
       const stagedTrades = openTrades.filter((trade) => {
         if (!["staged", "armed", "confirming"].includes(trade.status)) return false;
         const mId = trade.modelId || trade.entryModel?.id;
-        return !mId || currentEnabledModels[mId] !== false;
+        return isModelActiveInCfg(mId);
       });
       // Surface every nonterminal execution/reconciliation state without reproducing engine transitions.
       const executionTrades = openTrades.filter((trade) => !activeTrades.includes(trade) && !stagedTrades.includes(trade));
@@ -216,13 +242,27 @@ export async function GET() {
       const mainSymbolsList = Array.isArray(mainWatchlistSymbols) ? mainWatchlistSymbols : [];
       const mainSymbolSet = new Set(mainSymbolsList.map((s) => canonOf(s)));
 
+      const isRecommendedFleet = config.strategyProfile === "recommended_3asset";
+      const portfolioScopeSet = new Set((config.portfolioUniverse?.length ? config.portfolioUniverse : RECOMMENDED_PORTFOLIO_UNIVERSE).map((s) => canonOf(s)));
+      const nowPortfolioCheck = (() => {
+        const dt = new Date();
+        const dow = getEetDayOfWeek(dt);
+        if (dow === 0 || dow === 6) return { permitted: false, isDeadZone: false, reason: "Weekend Standby: 10-Model Portfolio trades Mon-Fri EET." };
+        if (isDeadZone(dt)) return { permitted: false, isDeadZone: true, reason: "Daily Rollover Dead Zone (00:00 - 02:00 EET)." };
+        return { permitted: true, isDeadZone: false, reason: "10-Model Fleet Active (Mon-Fri EET)." };
+      })();
+
       // Sanitize rankedPairs and ensure isInMainWatchlist flag & session profiles are synchronized with live config
-      let sanitizedRanked = (leaderboard.rankedPairs || []).map((pair) => {
+      const baseRanked = isRecommendedFleet
+        ? (leaderboard.rankedPairs || []).filter((pair) => portfolioScopeSet.has(canonOf(pair?.symbol || pair?.tradeableSymbol)))
+        : (leaderboard.rankedPairs || []);
+      let sanitizedRanked = baseRanked.map((pair) => {
         const { snapshot, ...rest } = pair;
         const c = canonOf(rest.symbol || rest.tradeableSymbol);
         const inMain = mainSymbolSet.has(c);
         const sym = rest.symbol || rest.tradeableSymbol;
-        const livePermitted = isTradingPermittedNow(new Date(), config, sym);
+        const usesPortfolioClock = isRecommendedFleet || isPortfolioModelId(rest.entryModel?.id || rest.stagedLevel?.modelId);
+        const livePermitted = usesPortfolioClock ? nowPortfolioCheck : isTradingPermittedNow(new Date(), config, sym);
         const profileForPair = getSymbolSessionProfile(sym, config);
         const isSessionActive = Boolean(livePermitted.permitted);
 
@@ -299,7 +339,7 @@ export async function GET() {
       // Strict Model Sanitization: If an entry model was disabled in settings, strip it immediately from leaderboard pairs
       for (const pair of sanitizedRanked) {
         const mId = pair.entryModel?.id || pair.stagedLevel?.modelId;
-        if (mId && currentEnabledModels[mId] === false) {
+        if (mId && !isModelActiveInCfg(mId)) {
           pair.stagedLevel = null;
           pair.entryModel = null;
           pair.targets = [];
@@ -369,6 +409,7 @@ export async function GET() {
         allTimeSlots: getAllTimeSlots(config),
         allSymbolProfiles: SYMBOL_SESSION_PROFILES,
         allEntryModels: ENTRY_MODEL_DEFINITIONS,
+        allPortfolioModels: PORTFOLIO_MODEL_DEFINITIONS,
         mainWatchlistSymbols: Array.isArray(mainWatchlistSymbols) ? mainWatchlistSymbols : [],
         allWatchlistSymbols: allWatchlistSymbols || [],
         universe: allWatchlistSymbols.length ? allWatchlistSymbols : (config.universe || []),

@@ -79,28 +79,36 @@ async function runFullPipelineVerification() {
   console.log("\n--- 2. Testing Level Discovery & Model Evidence ---");
   const scenario = { id: "day", label: "Day Trade", minRR: 2.0, sessionTf: "15M" };
   const testCandidate = {
-    id: "fvg_retest",
-    modelId: "fvg_rejection",
-    name: "Virgin FVG Volume Imbalance Rejection",
-    modelName: "Virgin FVG Volume Imbalance Rejection",
-    type: "FVG_REJECTION",
-    entry: 1.1010,
-    sl: 1.0970,
-    tp: 1.1110,
+    id: "retail_trap_inducement",
+    modelId: "retail_trap_inducement",
+    name: "S/R Inducement Sweep & Snap",
+    modelName: "S/R Inducement Sweep & Snap",
+    type: "RETAIL_TRAP_INDUCEMENT",
+    entry: 1.1500,
+    sl: 1.1460,
+    tp: 1.1600,
     targetRR: 2.5,
     rr: 2.5,
     minRR: 2.0,
     meetsMinRR: true,
     tf: "M15",
     targets: [
-      { id: "tp1", price: 1.1060, targetSide: "BSL" },
-      { id: "tp2", price: 1.1085, targetSide: "BSL" },
-      { id: "tp3", price: 1.1110, targetSide: "BSL" },
+      { id: "tp1", price: 1.1550, targetSide: "BSL" },
+      { id: "tp2", price: 1.1575, targetSide: "BSL" },
+      { id: "tp3", price: 1.1600, targetSide: "BSL" },
     ],
     confluenceScore: 82,
     evidence: {
-      displacement: { valid: true },
-      fvg: { top: 1.1020, bottom: 1.1000, ce: 1.1010, state: "VIRGIN" },
+      displacement: { valid: true, atr10: 0.0010, bodyRatio: 0.68 },
+      fvg: { top: 1.1510, bottom: 1.1490, ce: 1.1500, state: "VIRGIN" },
+      retailZone: { type: "EQL", price: 1.1495 },
+      retailConfirmation: { type: "REJECTION_CANDLE", time: nowTimeSec - 1800 },
+      retailStopsPrice: 1.1525,
+      sweepExtreme: 1.1475,
+      retailBounceExtreme: 1.1525,
+      formationTime: nowTimeSec - 900,
+      touches: 2,
+      levelPrice: 1.1495,
     },
   };
   const stagedLevel = selectOptimalEntryLevel({
@@ -268,7 +276,7 @@ async function runFullPipelineVerification() {
   assert(bePrice >= stagedLevel.entry, "Breakeven price must cover entry + spread buffer");
   console.log(`✅ PASS: Milestone 50 Target @ ${halfTarget.price} (+${halfTarget.halfRR}R) -> Breakeven @ ${bePrice}`);
 
-  // Test Prop-firm Safe Action at 1.5R
+  // Test Prop-firm Safe Action at 0.74R (half-risk cushion on single-target trade) & >= 0.78R (breakeven)
   const propTrade = {
     ...trade,
     status: "active",
@@ -276,15 +284,17 @@ async function runFullPipelineVerification() {
     initialRiskDistance: riskDist,
     filledPrice: stagedLevel.entry,
     symbolSpec: spec,
+    targets: undefined,
+    usePartialExits: false,
     tpPrice: stagedLevel.entry + 2.0 * riskDist,
     targetRR: 2.0,
   };
-  const propActionHalf = evaluatePropFirmSafeAction(propTrade, stagedLevel.entry + 1.0 * riskDist, 1.0, spec);
-  assert.equal(propActionHalf?.action, "reduce_sl_half", "At 1.0R, prop firm should reduce SL risk in half");
+  const propActionHalf = evaluatePropFirmSafeAction(propTrade, stagedLevel.entry + 0.74 * riskDist, 0.74, spec);
+  assert.equal(propActionHalf?.action, "reduce_sl_half", "At 0.74R, prop firm should reduce SL risk in half");
 
-  const propActionBE = evaluatePropFirmSafeAction({ ...propTrade, slHalfMoved: true }, stagedLevel.entry + 1.5 * riskDist, 1.5, spec);
-  assert.equal(propActionBE?.action, "breakeven", "At 1.5R, prop firm should move SL to Breakeven");
-  console.log("✅ PASS: Prop-Firm Safe actions: 1.0R -> Reduce SL Half | 1.5R -> Breakeven");
+  const propActionBE = evaluatePropFirmSafeAction({ ...propTrade, slHalfMoved: true }, stagedLevel.entry + 0.85 * riskDist, 0.85, spec);
+  assert.equal(propActionBE?.action, "breakeven", "At 0.85R, prop firm should move SL to Breakeven");
+  console.log("✅ PASS: Prop-Firm Safe actions: 0.74R -> Reduce SL Half | 0.85R -> Breakeven");
 
   // -------------------------------------------------------------------------
   // 7. JOURNAL NORMALIZATION & KPI DUAL-R TELEMETRY
